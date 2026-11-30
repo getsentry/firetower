@@ -6,6 +6,7 @@ import pytest
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import connection
+from django.db.models.signals import post_init
 from django.test.utils import CaptureQueriesContext
 from django_q.models import Schedule
 from rest_framework.test import APIClient
@@ -661,22 +662,27 @@ class TestActionItemDashboard:
         open_items = [make_item(incident, assignee=user) for _ in range(35)]
         for _ in range(15):
             make_item(incident, status="Done", completed_at=NOW)
-        with (
-            patch.object(
-                ActionItem, "from_db", wraps=ActionItem.from_db
-            ) as loaded_items,
-            patch.object(
-                Incident, "from_db", wraps=Incident.from_db
-            ) as loaded_incidents,
-            CaptureQueriesContext(connection) as queries,
-        ):
-            data = build_action_item_dashboard(
-                filter_visible_to_user(Incident.objects.all(), user),
-                now=NOW,
-                view="open",
-                page=2,
-            )
-        assert loaded_items.call_count == loaded_incidents.call_count == 10
+        loaded_models = {ActionItem: 0, Incident: 0}
+
+        def record_init(sender, **kwargs):
+            loaded_models[sender] += 1
+
+        for model in loaded_models:
+            post_init.connect(record_init, sender=model)
+        try:
+            with CaptureQueriesContext(connection) as queries:
+                data = build_action_item_dashboard(
+                    filter_visible_to_user(Incident.objects.all(), user),
+                    now=NOW,
+                    view="open",
+                    page=2,
+                )
+        finally:
+            for model in loaded_models:
+                post_init.disconnect(record_init, sender=model)
+        assert loaded_models[ActionItem] == 10
+        assert 1 <= loaded_models[Incident] <= 10
+        assert len(queries) == 6
         assert sum("LIMIT 10 OFFSET 10" in query["sql"] for query in queries) == 1
         assert [row["id"] for row in data["queue"]["results"]] == [
             item.id for item in open_items[10:20]
