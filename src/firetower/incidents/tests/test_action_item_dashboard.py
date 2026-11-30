@@ -761,7 +761,9 @@ class TestActionItemDashboard:
             linear_team_name="Renamed team",
         )
         make_item(incident, linear_team_key="NEW", linear_team_name="Renamed team")
-        private = Incident.objects.create(title="Secret incident", is_private=True)
+        private = Incident.objects.create(
+            title="Secret incident", severity="P1", is_private=True
+        )
         make_item(
             private,
             created_at=NOW - timedelta(days=30),

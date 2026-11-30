@@ -69,7 +69,7 @@ def _with_deadline(items: QuerySet[ActionItem]) -> QuerySet[ActionItem]:
         template="(%(expressions)s::timestamp AT TIME ZONE 'UTC')",
         output_field=DateTimeField(),
     )
-    return items.alias(
+    return items.annotate(
         reporting_deadline=Coalesce(
             due_date_start + timedelta(days=1, microseconds=-1),
             F("linear_sla_breaches_at"),
