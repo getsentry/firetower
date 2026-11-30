@@ -59,7 +59,7 @@ if not env_is_dev():
         dsn=config.sentry_dsn,
         data_collection={
             "user_info": False,
-            "http_bodies": ["incoming_request"],
+            "http_bodies": [],
             "graphql": {"document": False, "variables": False},
             "gen_ai": {"inputs": False, "outputs": False},
             "mcp": {"inputs": False, "outputs": False},
