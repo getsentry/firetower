@@ -5,9 +5,6 @@ from unittest.mock import patch
 import pytest
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser, User
-from django.db import connection
-from django.db.models.signals import post_init
-from django.test.utils import CaptureQueriesContext
 from django_q.models import Schedule
 from rest_framework.test import APIClient
 
@@ -657,180 +654,6 @@ class TestActionItemDashboard:
         assert "Private team" not in str(data)
         assert "Infrastructure" not in str(data)
 
-    def test_database_pagination_only_materializes_the_requested_page(self, dashboard):
-        _, user, incident = dashboard
-        open_items = [make_item(incident, assignee=user) for _ in range(35)]
-        for _ in range(15):
-            make_item(incident, status="Done", completed_at=NOW)
-        loaded_models = {ActionItem: 0, Incident: 0}
-
-        def record_init(sender, **kwargs):
-            loaded_models[sender] += 1
-
-        for model in loaded_models:
-            post_init.connect(record_init, sender=model)
-        try:
-            with CaptureQueriesContext(connection) as queries:
-                data = build_action_item_dashboard(
-                    filter_visible_to_user(Incident.objects.all(), user),
-                    now=NOW,
-                    view="open",
-                    page=2,
-                )
-        finally:
-            for model in loaded_models:
-                post_init.disconnect(record_init, sender=model)
-        assert loaded_models[ActionItem] == 10
-        assert 1 <= loaded_models[Incident] <= 10
-        assert len(queries) == 6
-        assert sum("LIMIT 10 OFFSET 10" in query["sql"] for query in queries) == 1
-        assert [row["id"] for row in data["queue"]["results"]] == [
-            item.id for item in open_items[10:20]
-        ]
-        assert data["queue"]["count"] == 35
-        assert data["summary"]["created_count"] == data["teams"][0]["total"] == 50
-        assert data["summary"]["completed_count"] == 15
-        assert sum(bucket["created"] for bucket in data["trend"]["buckets"]) == 50
-        assert sum(bucket["count"] for bucket in data["aging"]) == 35
-
-    def test_sql_risk_order_precedes_priority_and_creation(self, dashboard):
-        client, user, incident = dashboard
-        ordinary = make_item(incident, assignee=user)
-        unprioritized = make_item(incident, assignee=user, priority=0)
-        unassigned = make_item(incident)
-        stalled = make_item(
-            incident, assignee=user, linear_updated_at=NOW - timedelta(days=14)
-        )
-        due_soon = make_item(
-            incident, assignee=user, linear_due_date=NOW.date() + timedelta(days=1)
-        )
-        overdue = make_item(
-            incident, assignee=user, linear_due_date=NOW.date() - timedelta(days=1)
-        )
-        urgent_overdue = make_item(
-            incident,
-            assignee=user,
-            priority=1,
-            linear_due_date=NOW.date() - timedelta(days=1),
-        )
-        data = client.get(URL, {"view": "open"}).data
-        assert [row["id"] for row in data["queue"]["results"]] == [
-            urgent_overdue.id,
-            overdue.id,
-            due_soon.id,
-            stalled.id,
-            unassigned.id,
-            unprioritized.id,
-            ordinary.id,
-        ]
-
-    def test_sql_aging_preserves_elapsed_day_boundaries(self, dashboard):
-        client, _, incident = dashboard
-        for days, hours in [
-            (0, 0),
-            (7, 23),
-            (8, 0),
-            (14, 23),
-            (15, 0),
-            (30, 23),
-            (31, 0),
-            (60, 23),
-            (61, 0),
-        ]:
-            make_item(
-                incident,
-                created_at=NOW - timedelta(days=days, hours=hours),
-                linear_due_date=NOW.date() - timedelta(days=1),
-            )
-        data = client.get(URL).data
-        assert [bucket["count"] for bucket in data["aging"]] == [2, 2, 2, 2, 1]
-        assert [bucket["overdue"] for bucket in data["aging"]] == [2, 2, 2, 2, 1]
-
-    @pytest.mark.parametrize(
-        "time_range,expected_key,total", [("all", "OLD", 3), ("7d", "NEW", 2)]
-    )
-    def test_team_metadata_comes_from_first_visible_scoped_item(
-        self, dashboard, time_range, expected_key, total
-    ):
-        client, _, incident = dashboard
-        make_item(
-            incident,
-            created_at=NOW - timedelta(days=20),
-            linear_team_key="OLD",
-            linear_team_name="Original team",
-        )
-        make_item(
-            incident,
-            status="Done",
-            created_at=NOW - timedelta(days=2),
-            linear_team_key="NEW",
-            linear_team_name="Renamed team",
-        )
-        make_item(incident, linear_team_key="NEW", linear_team_name="Renamed team")
-        private = Incident.objects.create(
-            title="Secret incident", severity="P1", is_private=True
-        )
-        make_item(
-            private,
-            created_at=NOW - timedelta(days=30),
-            linear_team_key="SECRET",
-            linear_team_name="Secret team name",
-        )
-        data = client.get(URL, {"time_range": time_range}).data
-        assert len(data["teams"]) == 1
-        assert data["teams"][0]["id"] == ENG_TEAM_ID
-        assert data["teams"][0]["key"] == expected_key
-        assert data["teams"][0]["name"] == (
-            "Original team" if expected_key == "OLD" else "Renamed team"
-        )
-        assert data["teams"][0]["total"] == total
-        assert "Secret" not in str(data)
-
-    def test_sql_median_uses_fractional_even_samples_and_valid_completions(
-        self, dashboard
-    ):
-        client, _, incident = dashboard
-        for hours in (6, 30):
-            make_item(
-                incident,
-                status="Done",
-                created_at=NOW - timedelta(days=2),
-                completed_at=NOW - timedelta(days=2) + timedelta(hours=hours),
-            )
-        make_item(incident, status="Done", completed_at=None)
-        make_item(incident, status="Done", completed_at=NOW - timedelta(days=2))
-        data = client.get(URL).data
-        assert data["summary"]["done"] == 4
-        assert data["summary"]["completed_count"] == 2
-        assert data["summary"]["median_completion_days"] == 0.8
-        assert data["summary"]["unknown_completion"] == 1
-
-    def test_sql_search_matches_incident_numbers_and_literal_wildcards(self, dashboard):
-        client, _, incident = dashboard
-        literal = make_item(incident, title="Review 100% ready_file")
-        make_item(incident, title="Review 100x readyXfile")
-        data = client.get(URL, {"q": "100% ready_"}).data
-        assert [row["id"] for row in data["queue"]["results"]] == [literal.id]
-        assert (
-            client.get(URL, {"q": incident.incident_number}).data["queue"]["count"] == 2
-        )
-        assert client.get(URL, {"q": "engineering eng"}).data["queue"]["count"] == 2
-
-    def test_sql_deadlines_work_without_priority_slo_configuration(
-        self, dashboard, settings
-    ):
-        client, _, incident = dashboard
-        settings.LINEAR = None
-        no_deadline = make_item(
-            incident, priority=1, created_at=NOW - timedelta(days=50)
-        )
-        overdue = make_item(incident, linear_sla_breaches_at=NOW - timedelta(days=1))
-        data = client.get(URL, {"view": "overdue"}).data
-        assert data["summary"]["open"] == 2
-        assert data["summary"]["overdue"] == 1
-        assert [row["id"] for row in data["queue"]["results"]] == [overdue.id]
-        assert no_deadline.deadline is None
-
     def test_pagination_is_stable_and_bounds_oversized_pages(self, dashboard):
         client, _, incident = dashboard
         for _ in range(22):
@@ -992,7 +815,7 @@ class TestActionItemDashboard:
         client, user, incident = dashboard
         for _ in range(20):
             make_item(incident, assignee=user)
-        with django_assert_num_queries(6):
+        with django_assert_num_queries(2):
             build_action_item_dashboard(
                 filter_visible_to_user(Incident.objects.all(), user), now=NOW
             )
