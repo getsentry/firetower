@@ -76,7 +76,9 @@ function ActionItemsDashboard() {
           <p {...stylex.props(styles.muted)}>
             The health of our incident follow-ups, not just our incidents. Note that this
             page is very much vibe coded to get something up here quickly. Feel free to
-            contribute to this page if there's something you want to see.
+            contribute to this page if there's something you want to see. Incidents
+            created more than {data.freshness.auto_refresh_months} months ago are no
+            longer automatically synced with Linear.
           </p>
         </div>
       </header>
@@ -152,24 +154,6 @@ function ActionItemsDashboard() {
           </Button>
         </div>
       </div>
-      {data.freshness.outside_refresh_window_incidents > 0 ? (
-        <p {...stylex.props(styles.muted)}>
-          {data.freshness.outside_refresh_window_incidents} linked incident
-          {data.freshness.outside_refresh_window_incidents === 1 ? '' : 's'} created
-          before{' '}
-          <time dateTime={data.freshness.auto_refresh_cutoff}>
-            {new Date(data.freshness.auto_refresh_cutoff).toLocaleString(undefined, {
-              timeZone: 'UTC',
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            })}
-          </time>{' '}
-          UTC {data.freshness.outside_refresh_window_incidents === 1 ? 'is' : 'are'}{' '}
-          outside the {data.freshness.auto_refresh_months}-month automatic refresh window.
-          Older cached follow-ups remain available; use the incident's Sync action items
-          button to update them.
-        </p>
-      ) : null}
       {isRefetchError ? (
         <p role="alert" {...stylex.props(styles.warningBox)}>
           Refresh failed. Showing the previous snapshot; try again.

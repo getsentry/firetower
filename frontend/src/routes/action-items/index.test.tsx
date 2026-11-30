@@ -245,7 +245,8 @@ describe('Action item dashboard', () => {
       screen.getByText(
         'The health of our incident follow-ups, not just our incidents. ' +
           'Note that this page is very much vibe coded to get something up here quickly. ' +
-          "Feel free to contribute to this page if there's something you want to see."
+          "Feel free to contribute to this page if there's something you want to see. " +
+          'Incidents created more than 6 months ago are no longer automatically synced with Linear.'
       )
     ).toBeInTheDocument();
     const nav = screen.getByRole('navigation');
@@ -657,7 +658,7 @@ describe('Action item dashboard', () => {
     expect(screen.getByText(/1 never synced; 3 not synced in 24h/)).toBeInTheDocument();
   });
 
-  it('explains the six-month automatic refresh window without marking historical syncs as failures', async () => {
+  it('notes the sync cutoff in the introduction without a separate historical notice', async () => {
     setupMocks({
       ...mockData,
       freshness: {
@@ -667,12 +668,15 @@ describe('Action item dashboard', () => {
       },
     });
     await renderRoute();
-    expect(screen.getByText(/2 linked incidents created before/)).toHaveTextContent(
-      'outside the 6-month automatic refresh window'
+    expect(screen.getByText(/The health of our incident follow-ups/)).toHaveTextContent(
+      'Incidents created more than 6 months ago are no longer automatically synced with Linear.'
     );
     expect(
-      screen.getByText(/Older cached follow-ups remain available/)
-    ).toBeInTheDocument();
+      screen.queryByText(/linked incidents? created before/)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Older cached follow-ups remain available/)
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('status', {name: 'Action item data freshness'})
     ).not.toBeInTheDocument();
