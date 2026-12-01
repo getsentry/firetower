@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import {useSuspenseQuery} from '@tanstack/react-query';
+import {keepPreviousData, useQuery} from '@tanstack/react-query';
 import {createFileRoute, Link} from '@tanstack/react-router';
 import {zodValidator} from '@tanstack/zod-adapter';
 import {Button} from 'components/Button';
@@ -24,13 +24,8 @@ import {
   type QueueView,
 } from './queries/actionItemDashboardQueryOptions';
 
-export const Route = createFileRoute('/action-items/')({
-  component: ActionItemsDashboard,
-  validateSearch: zodValidator(DashboardSearchSchema),
-  loaderDeps: ({search}) => search,
-  loader: ({context, deps}) =>
-    context.queryClient.ensureQueryData(actionItemDashboardQueryOptions(deps)),
-  pendingComponent: () => (
+function DashboardSkeleton() {
+  return (
     <div
       {...stylex.props(styles.page)}
       role="status"
@@ -40,7 +35,17 @@ export const Route = createFileRoute('/action-items/')({
       <Skeleton style={styles.skeleton} />
       <Skeleton style={styles.skeleton} />
     </div>
-  ),
+  );
+}
+
+export const Route = createFileRoute('/action-items/')({
+  component: ActionItemsDashboard,
+  validateSearch: zodValidator(DashboardSearchSchema),
+  loader: ({context, location}) =>
+    context.queryClient.ensureQueryData(
+      actionItemDashboardQueryOptions(DashboardSearchSchema.parse(location.search))
+    ),
+  pendingComponent: DashboardSkeleton,
   errorComponent: () => (
     <ErrorState
       title="Unable to load action items"
@@ -57,11 +62,19 @@ export const Route = createFileRoute('/action-items/')({
 function ActionItemsDashboard() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const {data, refetch, isFetching, isRefetchError} = useSuspenseQuery(
-    actionItemDashboardQueryOptions(search)
-  );
+  const {data, error, refetch, isFetching, isRefetchError} = useQuery({
+    ...actionItemDashboardQueryOptions(search),
+    placeholderData: keepPreviousData,
+  });
+  if (!data) {
+    if (error) throw error;
+    return <DashboardSkeleton />;
+  }
   const onSearch = (patch: Partial<DashboardSearch>) => {
-    void navigate({search: previous => ({...previous, page: undefined, ...patch})});
+    void navigate({
+      search: previous => ({...previous, page: undefined, ...patch}),
+      resetScroll: false,
+    });
   };
   const onView = (view: QueueView) => onSearch({view, team: undefined, q: undefined});
   const freshnessIssues =
@@ -118,6 +131,7 @@ function ActionItemsDashboard() {
                   severity: previous.severity,
                   time_range: time_range === 'all' ? undefined : time_range,
                 }),
+                resetScroll: false,
               });
             }}
           />
@@ -137,6 +151,7 @@ function ActionItemsDashboard() {
                     time_range: previous.time_range,
                     severity: value === 'All' ? undefined : value,
                   }),
+                  resetScroll: false,
                 });
               }}
             />
