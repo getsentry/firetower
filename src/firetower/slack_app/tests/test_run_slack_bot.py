@@ -1,0 +1,130 @@
+import logging
+import threading
+from collections.abc import Iterator
+from unittest.mock import MagicMock, patch
+
+import pytest
+from slack_sdk.socket_mode.builtin.connection import Connection
+
+from firetower.slack_app.management.commands import run_slack_bot
+from firetower.slack_app.management.commands.run_slack_bot import (
+    STALE_AFTER_SECONDS,
+    _socket_is_fresh,
+    _watchdog,
+)
+
+NOW = 1_800_000_000.0
+
+
+@pytest.fixture(autouse=True)
+def reset_module_state() -> Iterator[None]:
+    run_slack_bot._state.clear()
+    run_slack_bot._first_seen = None
+    run_slack_bot._shutdown.clear()
+    yield
+    run_slack_bot._state.clear()
+    run_slack_bot._first_seen = None
+    run_slack_bot._shutdown.clear()
+
+
+@pytest.fixture
+def now() -> Iterator[MagicMock]:
+    with patch.object(run_slack_bot.time, "time", return_value=NOW) as mock_time:
+        yield mock_time
+
+
+def _handler(
+    last_ping_pong_time: float | None = None,
+    active: bool = True,
+    session_id: str = "s1",
+) -> MagicMock:
+    session = MagicMock()
+    session.session_id = session_id
+    session.is_active.return_value = active
+    session.last_ping_pong_time = last_ping_pong_time
+    handler = MagicMock()
+    handler.client.current_session = session
+    return handler
+
+
+def test_connection_exposes_the_fields_we_read() -> None:
+    connection = Connection(url="wss://example.invalid", logger=logging.getLogger())
+    assert connection.last_ping_pong_time is None
+    assert hasattr(connection, "session_id")
+
+
+class TestSocketIsFresh:
+    def test_recent_pong_is_fresh(self, now: MagicMock) -> None:
+        assert _socket_is_fresh(_handler(last_ping_pong_time=NOW - 9))
+
+    def test_old_pong_is_stale(self, now: MagicMock) -> None:
+        handler = _handler(last_ping_pong_time=NOW - STALE_AFTER_SECONDS)
+        assert not _socket_is_fresh(handler)
+
+    def test_missing_session_is_stale(self, now: MagicMock) -> None:
+        handler = _handler()
+        handler.client.current_session = None
+        assert not _socket_is_fresh(handler)
+
+    def test_inactive_session_is_stale(self, now: MagicMock) -> None:
+        assert not _socket_is_fresh(_handler(last_ping_pong_time=NOW, active=False))
+
+    def test_new_session_is_fresh_until_it_misses_its_first_pong(
+        self, now: MagicMock
+    ) -> None:
+        handler = _handler()
+        assert _socket_is_fresh(handler)
+
+        now.return_value = NOW + STALE_AFTER_SECONDS
+        assert not _socket_is_fresh(handler)
+
+    def test_new_session_gets_its_own_grace_period(self, now: MagicMock) -> None:
+        assert _socket_is_fresh(_handler(session_id="s1"))
+
+        now.return_value = NOW + STALE_AFTER_SECONDS
+        assert _socket_is_fresh(_handler(session_id="s2"))
+
+
+class TestWatchdog:
+    def _run_one_tick(self) -> None:
+        checks = iter([False, True])
+        with patch.object(
+            run_slack_bot._shutdown, "wait", side_effect=lambda _: next(checks)
+        ):
+            _watchdog()
+
+    def test_reconnects_stale_socket(self, now: MagicMock) -> None:
+        handler = _handler(last_ping_pong_time=NOW - 60)
+        run_slack_bot._state["handler"] = handler
+
+        self._run_one_tick()
+
+        handler.client.connect_to_new_endpoint.assert_called_once_with(force=True)
+
+    def test_leaves_fresh_socket_alone(self, now: MagicMock) -> None:
+        handler = _handler(last_ping_pong_time=NOW - 1)
+        run_slack_bot._state["handler"] = handler
+
+        self._run_one_tick()
+
+        handler.client.connect_to_new_endpoint.assert_not_called()
+
+    def test_survives_a_failed_reconnect(self, now: MagicMock) -> None:
+        handler = _handler(last_ping_pong_time=NOW - 60)
+        handler.client.connect_to_new_endpoint.side_effect = RuntimeError("boom")
+        run_slack_bot._state["handler"] = handler
+
+        checks = iter([False, False, True])
+        with patch.object(
+            run_slack_bot._shutdown, "wait", side_effect=lambda _: next(checks)
+        ):
+            _watchdog()
+
+        assert handler.client.connect_to_new_endpoint.call_count == 2
+
+    def test_stops_on_shutdown(self) -> None:
+        run_slack_bot._shutdown.set()
+        thread = threading.Thread(target=_watchdog)
+        thread.start()
+        thread.join(timeout=1)
+        assert not thread.is_alive()
