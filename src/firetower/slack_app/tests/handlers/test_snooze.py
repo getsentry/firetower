@@ -138,6 +138,20 @@ class TestSnoozeSubmission:
             "<@U_OTHER> snoozed incident status nudges for 1 day."
         )
 
+    def test_escapes_reason(self, incident):
+        client = MagicMock()
+
+        handle_snooze_submission(
+            MagicMock(),
+            {"user": {"id": "U_SNOOZER"}},
+            _view(reason="<!channel> & <http://evil.example|click>"),
+            client,
+        )
+
+        assert client.chat_postMessage.call_args.kwargs["text"].endswith(
+            "Reason: “&lt;!channel&gt; &amp; &lt;http://evil.example|click&gt;”"
+        )
+
     @pytest.mark.parametrize(
         ("view", "block"),
         [

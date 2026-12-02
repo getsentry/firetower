@@ -5,6 +5,7 @@ from typing import Any
 from django.utils import timezone
 
 from firetower.incidents.models import Incident, IncidentStatus
+from firetower.integrations.services.slack import escape_slack_text
 from firetower.slack_app.handlers.utils import (
     get_incident_from_channel,
     notify_submission_error,
@@ -130,5 +131,5 @@ def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> N
         channel=channel_id,
         text=f"<@{user_id}> snoozed incident status nudges for {days} "
         f"day{'' if days == 1 else 's'}. "
-        f"Reason: “{reason}”",
+        f"Reason: “{escape_slack_text(reason)}”",
     )
