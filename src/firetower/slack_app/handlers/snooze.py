@@ -128,6 +128,7 @@ def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> N
 
     client.chat_postMessage(
         channel=channel_id,
-        text=f"<@{user_id}> snoozed incident status nudges for {days}d. "
+        text=f"<@{user_id}> snoozed incident status nudges for {days} "
+        f"day{'' if days == 1 else 's'}. "
         f"Reason: “{reason}”",
     )

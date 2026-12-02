@@ -114,7 +114,7 @@ class TestSnoozeSubmission:
         assert incident.nudges_snoozed_until == NOW + timedelta(days=7)
         client.chat_postMessage.assert_called_once_with(
             channel=CHANNEL_ID,
-            text="<@U_SNOOZER> snoozed incident status nudges for 7d. "
+            text="<@U_SNOOZER> snoozed incident status nudges for 7 days. "
             "Reason: “Waiting on customer”",
         )
 
@@ -128,14 +128,14 @@ class TestSnoozeSubmission:
             )
             mock_tz.now.return_value = NOW + timedelta(days=1)
             handle_snooze_submission(
-                MagicMock(), {"user": {"id": "U_OTHER"}}, _view(days="2"), client
+                MagicMock(), {"user": {"id": "U_OTHER"}}, _view(days="1"), client
             )
 
         incident.refresh_from_db()
-        assert incident.nudges_snoozed_until == NOW + timedelta(days=3)
+        assert incident.nudges_snoozed_until == NOW + timedelta(days=2)
         assert client.chat_postMessage.call_count == 2
         assert client.chat_postMessage.call_args.kwargs["text"].startswith(
-            "<@U_OTHER> snoozed incident status nudges for 2d."
+            "<@U_OTHER> snoozed incident status nudges for 1 day."
         )
 
     @pytest.mark.parametrize(
