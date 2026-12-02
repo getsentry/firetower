@@ -12,7 +12,6 @@ from firetower.slack_app.handlers.utils import (
 
 logger = logging.getLogger(__name__)
 
-MAX_SNOOZE_DAYS = 14
 DEFAULT_SNOOZE_DAYS = 7
 SNOOZABLE_STATUSES = (IncidentStatus.ACTIVE, IncidentStatus.MITIGATED)
 
@@ -43,7 +42,6 @@ def _build_snooze_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
                     "is_decimal_allowed": False,
                     "initial_value": str(DEFAULT_SNOOZE_DAYS),
                     "min_value": "1",
-                    "max_value": str(MAX_SNOOZE_DAYS),
                 },
                 "label": {"type": "plain_text", "text": "Days to snooze for"},
             },
@@ -103,10 +101,14 @@ def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> N
 
     errors: dict[str, str] = {}
     days = int(days_value) if days_value.isdigit() else 0
-    if not 1 <= days <= MAX_SNOOZE_DAYS:
-        errors["days_block"] = (
-            f"Enter a whole number of days from 1 to {MAX_SNOOZE_DAYS}."
-        )
+    snoozed_until = None
+    if days >= 1:
+        try:
+            snoozed_until = timezone.now() + timedelta(days=days)
+        except OverflowError:
+            pass
+    if snoozed_until is None:
+        errors["days_block"] = "Enter a whole number of days, 1 or more."
     if not reason:
         errors["reason_block"] = "A reason is required."
     if errors:
@@ -121,9 +123,7 @@ def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> N
         notify_submission_error(client, channel_id, user_id)
         return
 
-    Incident.objects.filter(pk=incident.pk).update(
-        nudges_snoozed_until=timezone.now() + timedelta(days=days)
-    )
+    Incident.objects.filter(pk=incident.pk).update(nudges_snoozed_until=snoozed_until)
     logger.info("Snoozed stale incident nudges for %s", incident.incident_number)
 
     client.chat_postMessage(

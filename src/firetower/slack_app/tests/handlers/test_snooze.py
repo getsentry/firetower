@@ -53,7 +53,7 @@ class TestSnoozeCommand:
         assert days_element["is_decimal_allowed"] is False
         assert days_element["initial_value"] == "7"
         assert days_element["min_value"] == "1"
-        assert days_element["max_value"] == "14"
+        assert "max_value" not in days_element
         assert "optional" not in view["blocks"][2]
 
     def test_routed_from_slash_command(self, incident):
@@ -118,6 +118,26 @@ class TestSnoozeSubmission:
             "Reason: “Waiting on customer”",
         )
 
+    def test_resubmitting_replaces_snooze(self, incident):
+        client = MagicMock()
+
+        with patch("firetower.slack_app.handlers.snooze.timezone") as mock_tz:
+            mock_tz.now.return_value = NOW
+            handle_snooze_submission(
+                MagicMock(), {"user": {"id": "U_SNOOZER"}}, _view(days="14"), client
+            )
+            mock_tz.now.return_value = NOW + timedelta(days=1)
+            handle_snooze_submission(
+                MagicMock(), {"user": {"id": "U_OTHER"}}, _view(days="2"), client
+            )
+
+        incident.refresh_from_db()
+        assert incident.nudges_snoozed_until == NOW + timedelta(days=3)
+        assert client.chat_postMessage.call_count == 2
+        assert client.chat_postMessage.call_args.kwargs["text"].startswith(
+            "<@U_OTHER> snoozed incident status nudges for 2d."
+        )
+
     @pytest.mark.parametrize(
         ("view", "block"),
         [
@@ -125,7 +145,7 @@ class TestSnoozeSubmission:
             (_view(reason=None), "reason_block"),
             (_view(days=None), "days_block"),
             (_view(days="0"), "days_block"),
-            (_view(days="15"), "days_block"),
+            (_view(days="99999999"), "days_block"),
             (_view(days="2.5"), "days_block"),
         ],
     )
