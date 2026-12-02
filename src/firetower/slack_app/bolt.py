@@ -39,6 +39,10 @@ from firetower.slack_app.handlers.resolved import (
     handle_resolved_submission,
 )
 from firetower.slack_app.handlers.severity import handle_severity_command
+from firetower.slack_app.handlers.snooze import (
+    handle_snooze_command,
+    handle_snooze_submission,
+)
 from firetower.slack_app.handlers.status import handle_status_command
 from firetower.slack_app.handlers.statuspage import (
     handle_component_impact_select,
@@ -84,6 +88,7 @@ KNOWN_SUBCOMMANDS = {
     "status",
     "statuspage",
     "dumpslack",
+    "snooze",
 }
 
 _bolt_app: App | None = None
@@ -182,6 +187,8 @@ def handle_command(
             handle_statuspage_command(ack, body, command, respond)
         elif subcommand == "dumpslack":
             handle_dumpslack_command(ack, body, command, client, respond)
+        elif subcommand == "snooze":
+            handle_snooze_command(ack, body, command, respond)
         else:
             ack()
             cmd = command.get("command", "/ft")
@@ -273,6 +280,9 @@ def _register_views(app: App) -> None:
     )
     app.view("statuspage_modal")(
         _with_metrics("statuspage_modal")(handle_statuspage_submission)
+    )
+    app.view("snooze_incident_modal")(
+        _with_metrics("snooze_incident_modal")(handle_snooze_submission)
     )
     app.action("severity")(_with_metrics("severity_action")(handle_severity_action))
     app.action("component_impact_select")(

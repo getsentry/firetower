@@ -226,6 +226,26 @@ class TestIncidentWriteSerializerHooks:
             actor=None,
         )
 
+    @pytest.mark.parametrize(
+        ("data", "cleared"),
+        [({"status": "Mitigated"}, True), ({"severity": "P2"}, False)],
+    )
+    @patch("firetower.incidents.serializers.on_incident_updated")
+    def test_status_change_clears_nudge_snooze(self, mock_hook, data, cleared):
+        snoozed_until = datetime(2026, 12, 1, tzinfo=UTC)
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P1,
+            status=IncidentStatus.ACTIVE,
+            nudges_snoozed_until=snoozed_until,
+        )
+        serializer = IncidentWriteSerializer(instance=incident, data=data, partial=True)
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+
+        incident.refresh_from_db()
+        assert incident.nudges_snoozed_until == (None if cleared else snoozed_until)
+
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_calls_on_incident_updated_with_severity(self, mock_hook):
         incident = Incident.objects.create(

@@ -696,6 +696,10 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                 )
             )
 
+            if status_changed and instance.nudges_snoozed_until:
+                instance.nudges_snoozed_until = None
+                instance.save(update_fields=["nudges_snoozed_until"])
+
             if tracked_changes:
                 occurred_at = timezone.now()
                 if status_changed:

@@ -26,9 +26,10 @@ HUMAN_MESSAGE_SUBTYPES = {None, "thread_broadcast", "file_share"}
 
 STALE_INCIDENT_NUDGE_MESSAGE = (
     "{ic_mention}This incident has been *{status}* since {status_since}, and "
-    "nobody has posted here for {quiet_days}.\n"
-    "If it's fixed, run {commands}. If work is still ongoing, a short update "
-    "here helps."
+    "nobody has posted here for {quiet_days}. If it's fixed, run {commands}. "
+    "If work is still ongoing, please provide an update. If this is "
+    "expected to stay open for an extended period of time, you can snooze "
+    "these reminders with {snooze_command}."
 )
 
 
@@ -152,9 +153,10 @@ def _build_message(
     return STALE_INCIDENT_NUDGE_MESSAGE.format(
         ic_mention=f"<@{captain_slack_id}> " if captain_slack_id else "",
         status=incident.status,
-        status_since=status_since.strftime("%a %b %-d"),
+        status_since=status_since.strftime("%A %B %-d"),
         quiet_days=f"{quiet_days} business day{'' if quiet_days == 1 else 's'}",
         commands=commands,
+        snooze_command=f"`{slash_command} snooze`",
     )
 
 
@@ -164,9 +166,12 @@ def send_stale_incident_nudges() -> None:
 
     An incident is forgotten when its status has not changed for
     STALE_STATUS_BUSINESS_DAYS and nobody has posted in its channel for
-    QUIET_CHANNEL_BUSINESS_DAYS. Each incident gets at most one nudge every
-    NUDGE_EVERY_BUSINESS_DAYS. Runs hourly. Nudges only go out on the
-    captain's weekdays, and business days are counted in their timezone.
+    QUIET_CHANNEL_BUSINESS_DAYS. After the first nudge, the channel must stay
+    quiet for NUDGE_EVERY_BUSINESS_DAYS, so an update restarts the full wait.
+    Each incident gets at most one nudge every NUDGE_EVERY_BUSINESS_DAYS, and
+    none while `nudges_snoozed_until` is in the future. Runs hourly. Nudges
+    only go out on the captain's weekdays, and business days are counted in
+    their timezone.
     """
     if not settings.SLACK.get("STALE_INCIDENT_NUDGES_ENABLED"):
         return
@@ -188,10 +193,16 @@ def send_stale_incident_nudges() -> None:
             continue
 
         stale_cutoff = subtract_business_days(local_now, STALE_STATUS_BUSINESS_DAYS)
-        quiet_cutoff = subtract_business_days(local_now, QUIET_CHANNEL_BUSINESS_DAYS)
         nudge_cutoff = subtract_business_days(local_now, NUDGE_EVERY_BUSINESS_DAYS)
+        quiet_cutoff = (
+            nudge_cutoff
+            if incident.last_nudge_at
+            else subtract_business_days(local_now, QUIET_CHANNEL_BUSINESS_DAYS)
+        )
 
         if incident.last_nudge_at and incident.last_nudge_at > nudge_cutoff:
+            continue
+        if incident.nudges_snoozed_until and incident.nudges_snoozed_until > now:
             continue
 
         status_since = _last_status_change(incident).astimezone(tz)
