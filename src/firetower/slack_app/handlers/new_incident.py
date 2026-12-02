@@ -58,6 +58,7 @@ def _create_fallback_channel(
     description = form_data.get("description", "")
     impact_summary = form_data.get("impact_summary", "")
     captain_slack_id = form_data.get("captain_slack_id")
+    affected_service_tags = form_data.get("affected_service_tags", [])
     is_private = form_data.get("is_private", False)
     skip_paging = form_data.get("skip_paging", False)
     alert_url = form_data.get("alert_url", "")
@@ -87,6 +88,9 @@ def _create_fallback_channel(
         metadata_lines.append(f"Description: {escape_slack_text(description)}")
     if impact_summary:
         metadata_lines.append(f"Impact Summary: {escape_slack_text(impact_summary)}")
+    if affected_service_tags:
+        services = ", ".join(affected_service_tags)
+        metadata_lines.append(f"Affected Services: {escape_slack_text(services)}")
     if captain_slack_id:
         metadata_lines.append(f"Captain: <@{captain_slack_id}>")
     metadata_lines.append(f"Reporter: <@{slack_user_id}>")
@@ -183,6 +187,20 @@ _SKIP_PAGING_OPTION: dict[str, Any] = {
 }
 
 
+_AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
+    "type": "input",
+    "block_id": "affected_service_block",
+    "optional": True,
+    "element": {
+        "type": "multi_external_select",
+        "action_id": "affected_service_tags",
+        "min_query_length": 0,
+        "placeholder": {"type": "plain_text", "text": "Select affected services"},
+    },
+    "label": {"type": "plain_text", "text": "Affected Services"},
+}
+
+
 def _build_options_block(
     severity: str, selected_values: set[str] | None = None
 ) -> dict[str, Any]:
@@ -227,6 +245,7 @@ def _build_new_incident_modal(
         if block.get("block_id") == "severity_block":
             block["dispatch_action"] = True
 
+    blocks.append(_AFFECTED_SERVICE_BLOCK)
     blocks.append(_build_options_block(severity, selected_values=selected_options))
 
     submit_text = "Create"
@@ -484,6 +503,7 @@ def _create_incident_via_db(
         "severity": form["severity"] or _DEFAULT_SEVERITY.value,
         "description": form["description"],
         "impact_summary": form["impact_summary"],
+        "affected_service_tags": form["affected_service_tags"],
         "captain": captain_email,
         "reporter": user.email,
         "is_private": is_private,
@@ -519,6 +539,7 @@ def _fallback_form_data(
         "description": form["description"],
         "impact_summary": form["impact_summary"],
         "captain_slack_id": form["captain_slack_id"],
+        "affected_service_tags": form["affected_service_tags"],
         "is_private": is_private,
         "skip_paging": skip_paging,
         "alert_url": form.get("alert_url", ""),
