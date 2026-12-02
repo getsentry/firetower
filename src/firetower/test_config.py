@@ -59,6 +59,22 @@ def _minimal_config() -> dict:
     }
 
 
+def test_removed_always_invited_ids_fails_loudly() -> None:
+    data = _minimal_config()
+    data["slack"]["always_invited_ids"] = ["U_SRE1"]
+    with pytest.raises(ConfigError, match="auto_invite"):
+        ConfigFile.from_dict(data)
+
+
+def test_auto_invite_from_toml() -> None:
+    slack = from_toml(
+        SlackConfig,
+        'team_id = "T1"\nparticipant_sync_throttle_seconds = 300\n'
+        '[auto_invite]\n"*" = ["U_SRE1"]\nsnuba = ["U_SNUBA"]\n',
+    )
+    assert slack.auto_invite == {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}
+
+
 def test_secrets_from_file_load_cleanly() -> None:
     config = ConfigFile.from_dict(_minimal_config())
     assert config.django_secret_key == "file-django-key"

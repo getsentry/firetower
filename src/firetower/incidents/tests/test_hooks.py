@@ -40,6 +40,8 @@ from firetower.incidents.models import (
     Incident,
     IncidentSeverity,
     IncidentStatus,
+    Tag,
+    TagType,
 )
 
 
@@ -209,7 +211,7 @@ class TestOnIncidentCreated:
     def test_invites_captain_with_slack_profile(
         self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
     ):
-        settings.SLACK["ALWAYS_INVITED_IDS"] = []
+        settings.SLACK["AUTO_INVITE"] = {}
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -272,10 +274,10 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._invite_oncall_to_channel")
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_invites_always_invited_ids(
+    def test_invites_wildcard_auto_invite_ids(
         self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
     ):
-        settings.SLACK["ALWAYS_INVITED_IDS"] = ["U_SRE1", "U_SRE2"]
+        settings.SLACK["AUTO_INVITE"] = {"*": ["U_SRE1", "U_SRE2"]}
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -294,10 +296,10 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._invite_oncall_to_channel")
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_private_incident_skips_always_invited_ids(
+    def test_private_incident_skips_auto_invite_ids(
         self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
     ):
-        settings.SLACK["ALWAYS_INVITED_IDS"] = ["U_SRE1", "U_SRE2"]
+        settings.SLACK["AUTO_INVITE"] = {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -313,10 +315,46 @@ class TestOnIncidentCreated:
             captain=self.captain,
             is_private=True,
         )
+        incident.affected_service_tags.add(
+            Tag.objects.create(name="snuba", type=TagType.AFFECTED_SERVICE)
+        )
 
         on_incident_created(incident)
 
         mock_slack.invite_to_channel.assert_called_once_with("C99999", ["U_CAPTAIN"])
+
+    @patch("firetower.incidents.hooks._create_status_channel_for_context")
+    @patch("firetower.incidents.hooks._invite_oncall_to_channel")
+    @patch("firetower.incidents.hooks._page_if_needed")
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_invites_auto_invite_ids_for_affected_services(
+        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+    ):
+        settings.SLACK["AUTO_INVITE"] = {
+            "*": ["U_SRE1"],
+            "Snuba": ["U_SNUBA1", "U_SRE1"],
+            "relay": ["U_RELAY"],
+            "kafka": ["U_KAFKA"],
+        }
+        mock_slack.create_channel.return_value = "C99999"
+        mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
+
+        incident = Incident.objects.create(
+            title="Test Incident",
+            severity=IncidentSeverity.P1,
+        )
+        incident.affected_service_tags.add(
+            Tag.objects.create(name="snuba", type=TagType.AFFECTED_SERVICE),
+            Tag.objects.create(name="Relay", type=TagType.AFFECTED_SERVICE),
+        )
+
+        on_incident_created(incident)
+
+        mock_slack.invite_to_channel.assert_called_once_with(
+            "C99999", ["U_SRE1", "U_SNUBA1", "U_RELAY"]
+        )
+        ctx = mock_status_channel.call_args[0][0]
+        assert ctx.affected_services == ["Relay", "snuba"]
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_posts_guide_message(self, mock_slack, settings):
@@ -2425,7 +2463,7 @@ class TestCreateStatusChannel:
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_creates_public_channel_for_public_incident(self, mock_slack, settings):
-        settings.SLACK = {"ALWAYS_INVITED_IDS": []}
+        settings.SLACK = {"AUTO_INVITE": {}}
         mock_slack.create_channel.return_value = "C_STATUS"
         mock_slack.build_channel_url.return_value = (
             "https://slack.com/archives/C_STATUS"
@@ -2440,6 +2478,27 @@ class TestCreateStatusChannel:
         mock_slack.create_channel.assert_called_once()
         _, kwargs = mock_slack.create_channel.call_args
         assert kwargs["is_private"] is False
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_invites_auto_invite_ids_for_affected_services(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}}
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        incident = Incident.objects.create(
+            title="Public outage",
+            severity=IncidentSeverity.P0,
+        )
+        incident.affected_service_tags.add(
+            Tag.objects.create(name="snuba", type=TagType.AFFECTED_SERVICE)
+        )
+
+        _create_status_channel(incident, "C_MAIN")
+
+        mock_slack.invite_to_channel.assert_called_once_with(
+            "C_STATUS", ["U_SRE1", "U_SNUBA"]
+        )
 
 
 @pytest.mark.django_db

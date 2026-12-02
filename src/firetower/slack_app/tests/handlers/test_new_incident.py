@@ -989,10 +989,13 @@ class TestFallbackChannel:
         assert len(guide_calls) == 1
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_invites_captain_reporter_and_always_invited(
+    def test_invites_captain_reporter_and_wildcard_auto_invite(
         self, mock_slack_svc, settings
     ):
-        settings.SLACK = {**settings.SLACK, "ALWAYS_INVITED_IDS": ["U_ALWAYS"]}
+        settings.SLACK = {
+            **settings.SLACK,
+            "AUTO_INVITE": {"*": ["U_ALWAYS"], "snuba": ["U_SNUBA"]},
+        }
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
