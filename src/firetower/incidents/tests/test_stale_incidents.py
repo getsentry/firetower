@@ -151,9 +151,10 @@ class TestSendStaleIncidentNudges:
         channel_id, message = slack.post_message.call_args.args
         assert channel_id == CHANNEL_ID
         assert message.startswith("<@UCAPTAIN> ")
-        assert "*Mitigated* since Wed Nov 11" in message
+        assert "*Mitigated* since Wednesday November 11" in message
         assert "for 4 business days" in message
         assert "`/inc resolved`" in message
+        assert "snooze these reminders with `/inc snooze`." in message
         assert "`/inc mitigated`" not in message
         incident.refresh_from_db()
         assert incident.last_nudge_at == NOW
@@ -242,7 +243,7 @@ class TestSendStaleIncidentNudges:
 
         self._run()
 
-        assert "since Thu Nov 12" in slack.post_message.call_args.args[1]
+        assert "since Thursday November 12" in slack.post_message.call_args.args[1]
 
     def test_skips_recent_status_change(self, slack):
         self._make_incident(status_changed_at=NOW - timedelta(hours=12))
@@ -268,6 +269,38 @@ class TestSendStaleIncidentNudges:
         slack.post_message.assert_not_called()
 
         self._run(now=NOW + timedelta(days=1))
+        slack.post_message.assert_called_once()
+
+    def test_update_after_nudge_restarts_full_wait(self, slack):
+        incident = self._make_incident(created_at=NOW - timedelta(days=14))
+        Incident.objects.filter(pk=incident.pk).update(
+            last_nudge_at=datetime(2026, 11, 13, 14, 0, tzinfo=UTC)
+        )
+        slack.get_channel_history.return_value = [
+            {
+                "type": "message",
+                "user": "UHUMAN",
+                "ts": _ts(datetime(2026, 11, 17, 10, 0, tzinfo=UTC)),
+            }
+        ]
+
+        self._run()
+        self._run(now=datetime(2026, 11, 19, 14, 0, tzinfo=UTC))
+        slack.post_message.assert_not_called()
+
+        self._run(now=datetime(2026, 11, 20, 14, 0, tzinfo=UTC))
+        slack.post_message.assert_called_once()
+
+    def test_skips_snoozed_incident_until_snooze_ends(self, slack):
+        incident = self._make_incident()
+        Incident.objects.filter(pk=incident.pk).update(
+            nudges_snoozed_until=NOW + timedelta(days=1)
+        )
+
+        self._run()
+        slack.post_message.assert_not_called()
+
+        self._run(now=NOW + timedelta(days=1, hours=1))
         slack.post_message.assert_called_once()
 
     @pytest.mark.parametrize("status", [IncidentStatus.POSTMORTEM, IncidentStatus.DONE])
