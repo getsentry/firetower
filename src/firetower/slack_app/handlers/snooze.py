@@ -12,14 +12,9 @@ from firetower.slack_app.handlers.utils import (
 
 logger = logging.getLogger(__name__)
 
-SNOOZE_DAY_OPTIONS = (1, 3, 7, 14)
+MAX_SNOOZE_DAYS = 14
 DEFAULT_SNOOZE_DAYS = 7
 SNOOZABLE_STATUSES = (IncidentStatus.ACTIVE, IncidentStatus.MITIGATED)
-
-
-def _day_option(days: int) -> dict[str, Any]:
-    label = f"{days} day{'' if days == 1 else 's'}"
-    return {"text": {"type": "plain_text", "text": label}, "value": str(days)}
 
 
 def _build_snooze_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
@@ -43,12 +38,14 @@ def _build_snooze_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
                 "type": "input",
                 "block_id": "days_block",
                 "element": {
-                    "type": "static_select",
-                    "action_id": "days_select",
-                    "options": [_day_option(days) for days in SNOOZE_DAY_OPTIONS],
-                    "initial_option": _day_option(DEFAULT_SNOOZE_DAYS),
+                    "type": "number_input",
+                    "action_id": "days",
+                    "is_decimal_allowed": False,
+                    "initial_value": str(DEFAULT_SNOOZE_DAYS),
+                    "min_value": "1",
+                    "max_value": str(MAX_SNOOZE_DAYS),
                 },
-                "label": {"type": "plain_text", "text": "Snooze for"},
+                "label": {"type": "plain_text", "text": "Days to snooze for"},
             },
             {
                 "type": "input",
@@ -99,17 +96,17 @@ def handle_snooze_command(ack: Any, body: dict, command: dict, respond: Any) -> 
 def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
     values = view.get("state", {}).get("values", {})
     channel_id = view.get("private_metadata", "")
-    selected = (
-        values.get("days_block", {}).get("days_select", {}).get("selected_option")
-    )
+    days_value = values.get("days_block", {}).get("days", {}).get("value") or ""
     reason = (
         values.get("reason_block", {}).get("reason", {}).get("value") or ""
     ).strip()
 
     errors: dict[str, str] = {}
-    days = int(selected["value"]) if selected else 0
-    if days not in SNOOZE_DAY_OPTIONS:
-        errors["days_block"] = "Select how long to snooze for."
+    days = int(days_value) if days_value.isdigit() else 0
+    if not 1 <= days <= MAX_SNOOZE_DAYS:
+        errors["days_block"] = (
+            f"Enter a whole number of days from 1 to {MAX_SNOOZE_DAYS}."
+        )
     if not reason:
         errors["reason_block"] = "A reason is required."
     if errors:

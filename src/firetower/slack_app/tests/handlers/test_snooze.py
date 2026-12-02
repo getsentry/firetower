@@ -23,11 +23,7 @@ def _view(
         "private_metadata": CHANNEL_ID,
         "state": {
             "values": {
-                "days_block": {
-                    "days_select": {
-                        "selected_option": {"value": days} if days else None
-                    }
-                },
+                "days_block": {"days": {"value": days}},
                 "reason_block": {"reason": {"value": reason}},
             }
         },
@@ -53,8 +49,11 @@ class TestSnoozeCommand:
         assert view["callback_id"] == "snooze_incident_modal"
         assert view["private_metadata"] == CHANNEL_ID
         days_element = view["blocks"][1]["element"]
-        assert [o["value"] for o in days_element["options"]] == ["1", "3", "7", "14"]
-        assert days_element["initial_option"]["value"] == "7"
+        assert days_element["type"] == "number_input"
+        assert days_element["is_decimal_allowed"] is False
+        assert days_element["initial_value"] == "7"
+        assert days_element["min_value"] == "1"
+        assert days_element["max_value"] == "14"
         assert "optional" not in view["blocks"][2]
 
     def test_routed_from_slash_command(self, incident):
@@ -125,7 +124,9 @@ class TestSnoozeSubmission:
             (_view(reason="   "), "reason_block"),
             (_view(reason=None), "reason_block"),
             (_view(days=None), "days_block"),
-            (_view(days="30"), "days_block"),
+            (_view(days="0"), "days_block"),
+            (_view(days="15"), "days_block"),
+            (_view(days="2.5"), "days_block"),
         ],
     )
     def test_rejects_invalid_form(self, incident, view, block):
