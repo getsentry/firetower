@@ -1,6 +1,8 @@
 from datetime import timedelta
+from importlib import import_module
 
 import pytest
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -428,7 +430,7 @@ class TestTag:
         Tag.objects.create(name="Apple", type=TagType.AFFECTED_SERVICE)
         Tag.objects.create(name="Banana", type=TagType.AFFECTED_SERVICE)
 
-        tags = list(Tag.objects.all())
+        tags = list(Tag.objects.filter(type=TagType.AFFECTED_SERVICE))
         assert tags[0].name == "Apple"
         assert tags[1].name == "Banana"
         assert tags[2].name == "Zebra"
@@ -438,6 +440,18 @@ class TestTag:
         tag = Tag.objects.create(name="API", type=TagType.AFFECTED_SERVICE)
 
         assert str(tag) == "API (Affected Service)"
+
+    def test_data_loss_impact_type_migration_is_idempotent(self):
+        migration = import_module(
+            "firetower.incidents.migrations.0031_add_data_loss_impact_type_tag"
+        )
+        tags = Tag.objects.filter(
+            name=migration.DATA_LOSS_TAG_NAME, type=TagType.IMPACT_TYPE
+        )
+        assert tags.get().approved
+
+        migration.add_data_loss_tag(apps, None)
+        assert tags.count() == 1
 
 
 @pytest.mark.django_db
