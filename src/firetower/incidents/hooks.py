@@ -1,6 +1,6 @@
 import logging
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -101,6 +101,8 @@ PAGING_POLICIES: dict[str, PolicyConfig] = {
 
 PD_SUMMARY_MAX_LENGTH = 1024
 
+AUTO_INVITE_ALL_SERVICES = "*"
+
 
 @dataclass
 class ChannelSetupContext:
@@ -120,6 +122,23 @@ class ChannelSetupContext:
     incident_number: str | None = None
     topic: str | None = None
     alert_url: str | None = None
+    affected_services: list[str] = field(default_factory=list)
+
+
+def get_auto_invite_ids(affected_services: list[str]) -> list[str]:
+    """Return the Slack user IDs that SLACK["AUTO_INVITE"] maps to these services.
+
+    Service keys match tag names case-insensitively, and "*" matches every incident.
+    """
+    matching_keys = {AUTO_INVITE_ALL_SERVICES, *(s.lower() for s in affected_services)}
+    ids: list[str] = []
+    for service, user_ids in settings.SLACK.get("AUTO_INVITE", {}).items():
+        if service.lower() not in matching_keys:
+            continue
+        for uid in user_ids:
+            if uid not in ids:
+                ids.append(uid)
+    return ids
 
 
 def page_for_channel(
@@ -588,8 +607,7 @@ def _create_status_channel_for_context(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in users_to_invite:
         users_to_invite.append(ctx.reporter_slack_id)
 
-    always_invited = settings.SLACK.get("ALWAYS_INVITED_IDS", [])
-    for uid in always_invited:
+    for uid in get_auto_invite_ids(ctx.affected_services):
         if uid not in users_to_invite:
             users_to_invite.append(uid)
 
@@ -628,6 +646,7 @@ def _create_status_channel(incident: Incident, main_channel_id: str) -> None:
         incident_url=_build_incident_url(incident),
         incident_number=incident.incident_number,
         topic=build_channel_topic(incident, captain_slack_id),
+        affected_services=incident.affected_service_tag_names,
     )
     status_channel_id = _create_status_channel_for_context(ctx, _slack_service)
     if status_channel_id:
@@ -1001,8 +1020,7 @@ def decorate_incident_channel(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in ids_to_invite:
         ids_to_invite.append(ctx.reporter_slack_id)
     if not ctx.is_private:
-        always_invited = settings.SLACK.get("ALWAYS_INVITED_IDS", [])
-        for uid in always_invited:
+        for uid in get_auto_invite_ids(ctx.affected_services):
             if uid not in ids_to_invite:
                 ids_to_invite.append(uid)
     if ids_to_invite:
@@ -1548,6 +1566,7 @@ def on_incident_created(
             incident_number=incident.incident_number,
             topic=build_channel_topic(incident, captain_slack_id),
             alert_url=alert_url,
+            affected_services=incident.affected_service_tag_names,
         )
         status_channel_id = decorate_incident_channel(
             ctx,
