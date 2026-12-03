@@ -26,10 +26,11 @@ HUMAN_MESSAGE_SUBTYPES = {None, "thread_broadcast", "file_share"}
 
 STALE_INCIDENT_NUDGE_MESSAGE = (
     "{ic_mention}This incident has been *{status}* since {status_since}, and "
-    "nobody has posted here for {quiet_days}. If it's fixed, run {commands}. "
-    "If work is still ongoing, please provide an update. If this is "
-    "expected to stay open for an extended period of time, you can snooze "
-    "these reminders with {snooze_command}."
+    "nobody has posted here for {quiet_days}.\n"
+    "If it's fixed, run {commands}.\n"
+    "If work is still ongoing, please provide an update.\n"
+    "If this is expected to stay open for an extended period of time, you can "
+    "snooze these reminders with {snooze_command}."
 )
 
 
