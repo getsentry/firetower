@@ -155,6 +155,13 @@ class TestSendStaleIncidentNudges:
         assert "for 4 business days" in message
         assert "`/inc resolved`" in message
         assert "snooze these reminders with `/inc snooze`." in message
+        lines = message.split("\n")
+        assert len(lines) == 3
+        assert lines[1] == (
+            "If it's fixed, run `/inc resolved`. "
+            "If work is still ongoing, please provide an update."
+        )
+        assert lines[2].startswith("If this is expected to stay open")
         assert "`/inc mitigated`" not in message
         incident.refresh_from_db()
         assert incident.last_nudge_at == NOW
