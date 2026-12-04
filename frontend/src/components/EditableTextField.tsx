@@ -164,22 +164,6 @@ export function EditableTextField({
     }
   }, [isEditing]);
 
-  useEffect(() => {
-    if (!isEditing) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') {
-        if (!multiline || event.ctrlKey || event.metaKey) {
-          event.preventDefault();
-          save();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isEditing, multiline, save]);
-
   useLayoutEffect(() => {
     if (multiline && isEditing && inputRef.current) {
       setTextareaHeight(inputRef.current.scrollHeight);
@@ -188,6 +172,15 @@ export function EditableTextField({
 
   const hasError = !!validationError;
   const errorMessage = validationError || error;
+
+  const handleEditorKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
+    if (event.key === 'Enter' && (!multiline || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      save();
+    }
+  };
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -255,6 +248,7 @@ export function EditableTextField({
                   ref={inputRef as React.RefObject<HTMLTextAreaElement>}
                   value={draftValue}
                   onChange={handleInputChange}
+                  onKeyDown={handleEditorKeyDown}
                   {...stylex.props(
                     styles.input,
                     hasError && styles.invalid,
@@ -271,6 +265,7 @@ export function EditableTextField({
                   type="text"
                   value={draftValue}
                   onChange={handleInputChange}
+                  onKeyDown={handleEditorKeyDown}
                   {...stylex.props(styles.input, hasError && styles.invalid, style)}
                   autoFocus
                   aria-invalid={hasError}
@@ -292,6 +287,7 @@ export function EditableTextField({
                 type="text"
                 value={draftValue}
                 onChange={handleInputChange}
+                onKeyDown={handleEditorKeyDown}
                 {...stylex.props(styles.input, hasError && styles.invalid, style)}
                 autoFocus
                 aria-invalid={hasError}
