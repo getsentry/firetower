@@ -307,24 +307,6 @@ class SlackService:
                 logger.warning(
                     f"Cannot set topic on archived channel {channel_id}, skipping"
                 )
-            elif e.response.get("error") == "not_in_channel":
-                logger.info(f"Not in channel {channel_id}, joining and retrying topic")
-                if self.join_channel(channel_id):
-                    try:
-                        self.client.conversations_setTopic(
-                            channel=channel_id, topic=topic
-                        )
-                        return True
-                    except SlackApiError as retry_error:
-                        logger.error(
-                            f"Error setting channel topic after joining channel: {retry_error}",
-                            extra={"channel_id": channel_id},
-                        )
-                else:
-                    logger.error(
-                        f"Failed to join channel {channel_id} for topic retry",
-                        extra={"channel_id": channel_id},
-                    )
             else:
                 logger.error(
                     f"Error setting channel topic: {e}",
