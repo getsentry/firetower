@@ -381,6 +381,32 @@ class TestSlackService:
         )
         assert service.set_channel_topic("C12345", "topic") is False
 
+    def test_set_channel_topic_not_in_channel_join_and_retry_succeeds(self):
+        service, mock_client = self._make_service()
+        not_in_channel_response = MagicMock()
+        not_in_channel_response.get.return_value = "not_in_channel"
+        mock_client.conversations_setTopic.side_effect = [
+            SlackApiError("not_in_channel", not_in_channel_response),
+            MagicMock(),
+        ]
+        assert service.set_channel_topic("C12345", "topic") is True
+        mock_client.conversations_join.assert_called_once_with(channel="C12345")
+        assert mock_client.conversations_setTopic.call_count == 2
+
+    def test_set_channel_topic_not_in_channel_join_fails(self):
+        service, mock_client = self._make_service()
+        not_in_channel_response = MagicMock()
+        not_in_channel_response.get.return_value = "not_in_channel"
+        mock_client.conversations_setTopic.side_effect = SlackApiError(
+            "not_in_channel", not_in_channel_response
+        )
+        mock_client.conversations_join.side_effect = SlackApiError(
+            "channel_not_found", MagicMock()
+        )
+        assert service.set_channel_topic("C12345", "topic") is False
+        mock_client.conversations_join.assert_called_once_with(channel="C12345")
+        assert mock_client.conversations_setTopic.call_count == 1
+
     def test_invite_to_channel_success(self):
         service, mock_client = self._make_service()
         assert service.invite_to_channel("C12345", ["U111", "U222"]) is True

@@ -1715,6 +1715,34 @@ def on_title_changed(incident: Incident) -> None:
     _sync_linear_title(incident)
 
 
+def on_status_channel_linked(incident: Incident) -> None:
+    """Sync the topic of a status channel that was linked by hand.
+
+    Firetower can join a public channel on its own, but not a private one.
+    When it can't reach the channel, ask the incident channel to invite it.
+    """
+    try:
+        status_channel_id = _get_status_channel_id(incident)
+        if not status_channel_id:
+            return
+        if _slack_service.set_channel_topic(
+            status_channel_id, build_channel_topic(incident)
+        ):
+            return
+        channel_id = _get_channel_id(incident)
+        if channel_id:
+            _slack_service.post_message(
+                channel_id,
+                f"Firetower can't update the status channel <#{status_channel_id}>. "
+                "If it's private, run `/invite @Firetower` there so Firetower can "
+                "keep its topic and updates in sync.",
+            )
+    except Exception:
+        logger.exception(
+            f"Error in on_status_channel_linked for incident {incident.id}"
+        )
+
+
 def _is_incidents_own_channel(incident: Incident, channel_id: str) -> bool:
     """Verify channel_id actually names this incident's own channel before
     allowing an admin-privileged action on it. Incident external links are
