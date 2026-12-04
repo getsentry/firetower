@@ -122,6 +122,34 @@ describe('CreateIncidentDialog', () => {
     });
   });
 
+  it('sends create_status_channel when checked for a low-severity incident', async () => {
+    const user = userEvent.setup();
+    mockApiPost.mockResolvedValueOnce({id: 'INC-999', title: 'Test', severity: 'P3'});
+    renderDialog({isOpen: true, onClose: vi.fn()});
+
+    await user.type(screen.getByLabelText('Title'), 'Test incident');
+    await user.click(screen.getByLabelText('Create status channel'));
+    await user.click(screen.getByRole('button', {name: 'Create'}));
+
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({create_status_channel: true}),
+        })
+      );
+    });
+  });
+
+  it('hides the status channel checkbox for P0/P1', async () => {
+    const user = userEvent.setup();
+    renderDialog({isOpen: true, onClose: vi.fn()});
+
+    expect(screen.getByLabelText('Create status channel')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Severity'), 'P1');
+
+    expect(screen.queryByLabelText('Create status channel')).not.toBeInTheDocument();
+  });
+
   it('shows error message and does not navigate on failure', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
