@@ -28,6 +28,7 @@ from firetower.incidents.hooks import (
     on_incident_updated,
     on_severity_changed,
     on_status_changed,
+    on_status_channel_requested,
     on_title_changed,
     on_visibility_changed,
     page_for_channel,
@@ -1058,8 +1059,10 @@ class TestOnCaptainChanged:
         mock_slack.invite_to_channel.assert_any_call("CSTATUS", ["U_NEW"])
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_status_channel_invite_for_low_severity(self, mock_slack):
-        mock_slack.parse_channel_id_from_url.return_value = "C12345"
+    def test_invites_captain_to_status_channel_for_low_severity(self, mock_slack):
+        mock_slack.parse_channel_id_from_url.side_effect = lambda url: (
+            "C12345" if "C12345" in url else "CSTATUS"
+        )
 
         captain = User.objects.create_user(
             username="newcaptain@example.com",
@@ -1091,7 +1094,9 @@ class TestOnCaptainChanged:
 
         on_captain_changed(incident)
 
-        mock_slack.invite_to_channel.assert_called_once_with("C12345", ["U_NEW"])
+        assert mock_slack.invite_to_channel.call_count == 2
+        mock_slack.invite_to_channel.assert_any_call("C12345", ["U_NEW"])
+        mock_slack.invite_to_channel.assert_any_call("CSTATUS", ["U_NEW"])
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_noop_without_slack_link(self, mock_slack):
@@ -2458,6 +2463,39 @@ class TestCreateStatusChannel:
         )
 
         _create_status_channel(incident, "C_MAIN")
+
+        mock_slack.create_channel.assert_not_called()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_force_creates_for_non_pageable_severity(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {}}
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        incident = Incident.objects.create(
+            title="Minor",
+            severity=IncidentSeverity.P2,
+        )
+
+        _create_status_channel(incident, "C_MAIN", force=True)
+
+        mock_slack.create_channel.assert_called_once_with(
+            f"{incident.incident_number.lower()}-status", is_private=False
+        )
+        assert incident.external_links.filter(
+            type=ExternalLinkType.SLACK_STATUS
+        ).exists()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_force_still_skips_private_incident(self, mock_slack):
+        incident = Incident.objects.create(
+            title="Sensitive",
+            severity=IncidentSeverity.P2,
+            is_private=True,
+        )
+
+        _create_status_channel(incident, "C_MAIN", force=True)
 
         mock_slack.create_channel.assert_not_called()
 
@@ -4338,3 +4376,55 @@ class TestOnIncidentUpdated:
         on_incident_updated(incident, old_status=IncidentStatus.ACTIVE)
 
         mock_get_linear.return_value.update_issue.assert_not_called()
+
+
+@pytest.mark.django_db
+class TestOnStatusChannelRequested:
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_creates_status_channel_for_low_severity(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {}}
+        mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        incident = Incident.objects.create(title="Minor", severity=IncidentSeverity.P3)
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK,
+            url="https://slack.com/archives/C_MAIN",
+        )
+
+        on_status_channel_requested(incident)
+
+        mock_slack.create_channel.assert_called_once()
+        assert incident.external_links.filter(
+            type=ExternalLinkType.SLACK_STATUS
+        ).exists()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_noop_when_status_channel_exists(self, mock_slack):
+        mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
+        incident = Incident.objects.create(title="Minor", severity=IncidentSeverity.P3)
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK,
+            url="https://slack.com/archives/C_MAIN",
+        )
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK_STATUS,
+            url="https://slack.com/archives/C_STATUS",
+        )
+
+        on_status_channel_requested(incident)
+
+        mock_slack.create_channel.assert_not_called()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_noop_without_incident_channel(self, mock_slack):
+        incident = Incident.objects.create(title="Minor", severity=IncidentSeverity.P3)
+
+        on_status_channel_requested(incident)
+
+        mock_slack.create_channel.assert_not_called()

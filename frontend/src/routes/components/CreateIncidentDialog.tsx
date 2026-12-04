@@ -19,6 +19,8 @@ import {createIncidentMutationOptions} from '../queries/createIncidentMutationOp
 import {currentUserQueryOptions} from '../queries/currentUserQueryOptions';
 import {SeveritySchema} from '../types';
 
+const HIGH_SEVERITIES = new Set(['P0', 'P1']);
+
 interface CreateIncidentDialogProps {
   isOpen: boolean;
   onClose: () => void;
@@ -33,13 +35,16 @@ export function CreateIncidentDialog({isOpen, onClose}: CreateIncidentDialogProp
   const [title, setTitle] = useState('');
   const [severity, setSeverity] = useState('P3');
   const [description, setDescription] = useState('');
+  const [createStatusChannel, setCreateStatusChannel] = useState(false);
   const {isPending, reset} = createIncident;
+  const isHighSeverity = HIGH_SEVERITIES.has(severity);
 
   const handleClose = useCallback(() => {
     if (isPending) return;
     setTitle('');
     setSeverity('P3');
     setDescription('');
+    setCreateStatusChannel(false);
     reset();
     onClose();
   }, [isPending, reset, onClose]);
@@ -70,6 +75,7 @@ export function CreateIncidentDialog({isOpen, onClose}: CreateIncidentDialogProp
         description: description.trim() || undefined,
         captain: currentUser.email,
         reporter: currentUser.email,
+        create_status_channel: !isHighSeverity && createStatusChannel,
       });
 
       handleClose();
@@ -133,6 +139,19 @@ export function CreateIncidentDialog({isOpen, onClose}: CreateIncidentDialogProp
               {...stylex.props(styles.description)}
             />
           </div>
+          {!isHighSeverity && (
+            <div {...stylex.props(styles.checkboxField)}>
+              <input
+                id="incident-create-status-channel"
+                type="checkbox"
+                checked={createStatusChannel}
+                onChange={e => setCreateStatusChannel(e.target.checked)}
+              />
+              <Label htmlFor="incident-create-status-channel">
+                Create status channel
+              </Label>
+            </div>
+          )}
           {createIncident.isError && (
             <p {...stylex.props(styles.error)}>
               Failed to create incident. Please try again.
@@ -167,6 +186,7 @@ const styles = stylex.create({
   },
   form: {gap: space.lg, display: 'flex', flexDirection: 'column'},
   field: {gap: space.xs, display: 'flex', flexDirection: 'column'},
+  checkboxField: {gap: space.sm, display: 'flex', alignItems: 'center'},
   optional: {color: content.disabled, fontWeight: 400},
   error: {fontSize: fontSize.sm, color: '#dc2626'},
   actions: {gap: space.md, display: 'flex', justifyContent: 'flex-end'},

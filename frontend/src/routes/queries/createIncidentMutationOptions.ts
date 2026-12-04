@@ -16,6 +16,7 @@ export interface CreateIncidentArgs {
   description?: string;
   captain: string;
   reporter: string;
+  create_status_channel?: boolean;
 }
 
 export type CreateIncidentResponse = z.infer<typeof CreateIncidentResponseSchema>;
