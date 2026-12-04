@@ -96,6 +96,87 @@ describe('EditableTextField', () => {
     });
   });
 
+  it.each([
+    {layout: 'inline', label: undefined},
+    {layout: 'labeled', label: 'Title'},
+  ])(
+    'discards the draft when Enter activates Cancel in the $layout layout',
+    async ({label}) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn(async () => {});
+      render(<EditableTextField value="Original" onSave={onSave} label={label} />);
+
+      await user.click(screen.getByRole('button', {name: 'Edit'}));
+      await user.type(screen.getByRole('textbox'), ' Changed');
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('button', {name: 'Cancel'})).toHaveFocus();
+      await user.keyboard('{Enter}');
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.getByText('Original')).toBeVisible();
+    }
+  );
+
+  it('lets Enter activate an unrelated button while editing', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    const onClick = vi.fn();
+    render(
+      <>
+        <EditableTextField value="Original" onSave={onSave} />
+        <button type="button" onClick={onClick}>
+          Unrelated
+        </button>
+      </>
+    );
+
+    await user.click(screen.getByRole('button', {name: 'Edit'}));
+    const input = screen.getByRole('textbox');
+    await user.type(input, ' Changed');
+    screen.getByRole('button', {name: 'Unrelated'}).focus();
+    await user.keyboard('{Enter}');
+
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Original Changed');
+  });
+
+  it.each(['input', 'Save'])('saves when Enter is pressed on %s', async target => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    render(<EditableTextField value="Original" onSave={onSave} />);
+
+    await user.click(screen.getByRole('button', {name: 'Edit'}));
+    await user.type(screen.getByRole('textbox'), ' Changed');
+    if (target === 'Save') {
+      await user.tab();
+      expect(screen.getByRole('button', {name: 'Save'})).toHaveFocus();
+    }
+    await user.keyboard('{Enter}');
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith('Original Changed');
+  });
+
+  it.each(['Control', 'Meta'])(
+    'inserts a newline and saves with %s+Enter',
+    async modifier => {
+      const user = userEvent.setup();
+      const onSave = vi.fn(async () => {});
+      render(<EditableTextField value="Original" onSave={onSave} multiline />);
+
+      await user.click(screen.getByRole('button', {name: 'Edit'}));
+      await user.keyboard('{Enter}Changed');
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox')).toHaveValue('Original\nChanged');
+
+      await user.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+      expect(onSave).toHaveBeenCalledExactlyOnceWith('Original\nChanged');
+    }
+  );
+
   it('shows validation error when validation fails', async () => {
     const user = userEvent.setup();
 
