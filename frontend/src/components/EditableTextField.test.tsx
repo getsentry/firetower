@@ -96,6 +96,115 @@ describe('EditableTextField', () => {
     });
   });
 
+  it.each([
+    {label: undefined, multiline: false, keys: '{Enter}'},
+    {label: 'Title', multiline: false, keys: '{Enter}'},
+    {label: 'Description', multiline: true, keys: '{Control>}{Enter}{/Control}'},
+    {label: 'Description', multiline: true, keys: '{Meta>}{Enter}{/Meta}'},
+  ])(
+    'does not save when $keys is pressed on Cancel (label=$label, multiline=$multiline)',
+    async ({label, multiline, keys}) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn(async () => {});
+      render(
+        <EditableTextField
+          value="Original"
+          onSave={onSave}
+          label={label}
+          multiline={multiline}
+        />
+      );
+
+      await user.click(screen.getByRole('button', {name: 'Edit'}));
+      await user.type(screen.getByRole('textbox'), ' changed');
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('button', {name: 'Cancel'})).toHaveFocus();
+      await user.keyboard(keys);
+
+      expect(onSave).not.toHaveBeenCalled();
+      if (!multiline) {
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByText('Original')).toBeVisible();
+      }
+    }
+  );
+
+  it('preserves Enter activation of other buttons while editing', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    const onClick = vi.fn();
+    render(
+      <>
+        <EditableTextField value="Original" onSave={onSave} />
+        <button type="button" onClick={onClick}>
+          Other action
+        </button>
+      </>
+    );
+
+    await user.click(screen.getByRole('button', {name: 'Edit'}));
+    await user.type(screen.getByRole('textbox'), ' changed');
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole('button', {name: 'Other action'})).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toHaveValue('Original changed');
+  });
+
+  it.each([
+    {label: undefined, multiline: false, keys: '{Enter}'},
+    {label: 'Title', multiline: false, keys: '{Enter}'},
+    {label: 'Description', multiline: true, keys: '{Control>}{Enter}{/Control}'},
+    {label: 'Description', multiline: true, keys: '{Meta>}{Enter}{/Meta}'},
+  ])(
+    'saves with $keys in the editor (label=$label, multiline=$multiline)',
+    async ({label, multiline, keys}) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn(async () => {});
+      render(
+        <EditableTextField
+          value="Original"
+          onSave={onSave}
+          label={label}
+          multiline={multiline}
+        />
+      );
+
+      await user.click(screen.getByRole('button', {name: 'Edit'}));
+      await user.type(screen.getByRole('textbox'), ' changed');
+      if (multiline) {
+        await user.keyboard('{Enter}Second line');
+        expect(onSave).not.toHaveBeenCalled();
+        expect(screen.getByRole('textbox')).toHaveValue('Original changed\nSecond line');
+      }
+      await user.keyboard(keys);
+
+      expect(onSave).toHaveBeenCalledExactlyOnceWith(
+        multiline ? 'Original changed\nSecond line' : 'Original changed'
+      );
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    }
+  );
+
+  it('saves once when Enter activates the Save button', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    render(<EditableTextField value="Original" onSave={onSave} />);
+
+    await user.click(screen.getByRole('button', {name: 'Edit'}));
+    await user.type(screen.getByRole('textbox'), ' changed');
+    await user.tab();
+    expect(screen.getByRole('button', {name: 'Save'})).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith('Original changed');
+  });
+
   it('shows validation error when validation fails', async () => {
     const user = userEvent.setup();
 

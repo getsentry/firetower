@@ -22,6 +22,7 @@ from .hooks import (
     on_incident_created,
     on_incident_updated,
     on_status_channel_requested,
+    on_status_channel_linked,
 )
 from .models import (
     USER_ADDABLE_TAG_TYPES,
@@ -648,6 +649,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
             instance = super().update(instance, validated_data)
 
+            status_channel_linked = False
             if external_links_data is not None:
                 for link_type, url in external_links_data.items():
                     link_type_upper = link_type.upper()
@@ -656,6 +658,10 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                             incident=instance, type=link_type_upper
                         ).delete()
                     else:
+                        if link_type_upper == ExternalLinkType.SLACK_STATUS:
+                            status_channel_linked = not ExternalLink.objects.filter(
+                                incident=instance, type=link_type_upper, url=url
+                            ).exists()
                         ExternalLink.objects.update_or_create(
                             incident=instance,
                             type=link_type_upper,
@@ -768,6 +774,13 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
         if create_status_channel and hooks_enabled:
             on_status_channel_requested(instance)
+
+        if (
+            status_channel_linked
+            and settings.HOOKS_ENABLED
+            and not self.context.get("skip_hooks")
+        ):
+            on_status_channel_linked(instance)
 
         return instance
 

@@ -261,6 +261,40 @@ class TestIncidentWriteSerializerHooks:
             create_status_channel=False,
         )
 
+    @pytest.mark.parametrize(
+        ("existing_url", "new_url", "called"),
+        [
+            (None, "https://slack.com/archives/C_STATUS", True),
+            (
+                "https://slack.com/archives/C_OLD",
+                "https://slack.com/archives/C_STATUS",
+                True,
+            ),
+            (
+                "https://slack.com/archives/C_STATUS",
+                "https://slack.com/archives/C_STATUS",
+                False,
+            ),
+        ],
+    )
+    @patch("firetower.incidents.serializers.on_status_channel_linked")
+    def test_update_calls_on_status_channel_linked_when_link_changes(
+        self, mock_hook, existing_url, new_url, called
+    ):
+        incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P2)
+        if existing_url:
+            ExternalLink.objects.create(
+                incident=incident, type=ExternalLinkType.SLACK_STATUS, url=existing_url
+            )
+        serializer = IncidentWriteSerializer(
+            instance=incident,
+            data={"external_links": {"slack_status": new_url}},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+        assert mock_hook.called is called
+
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_calls_on_incident_updated_with_status(self, mock_hook):
         incident = Incident.objects.create(
