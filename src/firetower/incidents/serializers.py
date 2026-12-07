@@ -21,8 +21,8 @@ from .allocation import (
 from .hooks import (
     on_incident_created,
     on_incident_updated,
-    on_status_channel_requested,
     on_status_channel_linked,
+    on_status_channel_requested,
 )
 from .models import (
     USER_ADDABLE_TAG_TYPES,
@@ -775,11 +775,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         if create_status_channel and hooks_enabled:
             on_status_channel_requested(instance)
 
-        if (
-            status_channel_linked
-            and settings.HOOKS_ENABLED
-            and not self.context.get("skip_hooks")
-        ):
+        if status_channel_linked and hooks_enabled:
             on_status_channel_linked(instance)
 
         return instance
