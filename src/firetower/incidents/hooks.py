@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -34,6 +35,8 @@ from firetower.integrations.services.slack import escape_slack_text
 
 logger = logging.getLogger(__name__)
 _slack_service = SlackService()
+
+SLACK_CHANNEL_ID_PATTERN = re.compile(r"[CG][A-Z0-9]+")
 _linear_service: LinearService | None = None
 
 
@@ -1713,6 +1716,37 @@ def on_title_changed(incident: Incident) -> None:
         logger.exception(f"Error in on_title_changed for incident {incident.id}")
 
     _sync_linear_title(incident)
+
+
+def on_status_channel_linked(incident: Incident) -> None:
+    """Sync the topic of a status channel that was linked by hand.
+
+    Firetower does not join the channel on its own, since the link is
+    caller-editable. When it isn't a member, ask the incident channel to
+    invite it.
+    """
+    try:
+        status_channel_id = _get_status_channel_id(incident)
+        if not status_channel_id or not SLACK_CHANNEL_ID_PATTERN.fullmatch(
+            status_channel_id
+        ):
+            return
+        if _slack_service.set_channel_topic(
+            status_channel_id, build_channel_topic(incident)
+        ):
+            return
+        channel_id = _get_channel_id(incident)
+        if channel_id:
+            _slack_service.post_message(
+                channel_id,
+                f"Firetower can't update the status channel <#{status_channel_id}>. "
+                "Run `/invite @Firetower` there so Firetower can keep its topic "
+                "and updates in sync.",
+            )
+    except Exception:
+        logger.exception(
+            f"Error in on_status_channel_linked for incident {incident.id}"
+        )
 
 
 def _is_incidents_own_channel(incident: Incident, channel_id: str) -> bool:

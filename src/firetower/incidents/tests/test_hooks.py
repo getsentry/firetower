@@ -28,6 +28,7 @@ from firetower.incidents.hooks import (
     on_incident_updated,
     on_severity_changed,
     on_status_changed,
+    on_status_channel_linked,
     on_title_changed,
     on_visibility_changed,
     page_for_channel,
@@ -808,6 +809,64 @@ class TestOnTitleChanged:
         on_title_changed(incident)
 
         mock_slack.set_all_channel_topics.assert_not_called()
+
+
+@pytest.mark.django_db
+class TestOnStatusChannelLinked:
+    def _make_incident(self) -> Incident:
+        incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P2)
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK,
+            url="https://slack.com/archives/CMAIN",
+        )
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK_STATUS,
+            url="https://slack.com/archives/CSTATUS",
+        )
+        return incident
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_sets_topic_on_status_channel(self, mock_slack):
+        mock_slack.parse_channel_id_from_url.side_effect = lambda url: url.rsplit(
+            "/", 1
+        )[-1]
+        mock_slack.set_channel_topic.return_value = True
+        incident = self._make_incident()
+
+        on_status_channel_linked(incident)
+
+        mock_slack.set_channel_topic.assert_called_once_with(
+            "CSTATUS", build_channel_topic(incident)
+        )
+        mock_slack.post_message.assert_not_called()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_asks_for_invite_when_status_channel_unreachable(self, mock_slack):
+        mock_slack.parse_channel_id_from_url.side_effect = lambda url: url.rsplit(
+            "/", 1
+        )[-1]
+        mock_slack.set_channel_topic.return_value = False
+        incident = self._make_incident()
+
+        on_status_channel_linked(incident)
+
+        mock_slack.post_message.assert_called_once()
+        channel_id, message = mock_slack.post_message.call_args[0]
+        assert channel_id == "CMAIN"
+        assert "<#CSTATUS>" in message
+        assert "/invite @Firetower" in message
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_ignores_malformed_status_channel_id(self, mock_slack):
+        mock_slack.parse_channel_id_from_url.return_value = "C123><!channel"
+        incident = self._make_incident()
+
+        on_status_channel_linked(incident)
+
+        mock_slack.set_channel_topic.assert_not_called()
+        mock_slack.post_message.assert_not_called()
 
 
 @pytest.mark.django_db
