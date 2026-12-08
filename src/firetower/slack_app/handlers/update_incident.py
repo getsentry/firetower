@@ -201,7 +201,7 @@ def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict:
     has_status_channel = incident.external_links.filter(
         type=ExternalLinkType.SLACK_STATUS
     ).exists()
-    if not incident.is_private and not has_status_channel:
+    if not has_status_channel:
         blocks.append(
             {
                 "type": "input",

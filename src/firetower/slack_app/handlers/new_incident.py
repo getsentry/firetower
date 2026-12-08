@@ -193,6 +193,14 @@ _STATUS_CHANNEL_OPTION: dict[str, Any] = {
     "value": "create_status_channel",
 }
 
+_HIGH_SEVERITY_STATUS_CHANNEL_OPTION: dict[str, Any] = {
+    **_STATUS_CHANNEL_OPTION,
+    "description": {
+        "type": "plain_text",
+        "text": "Public P0/P1 incidents always get one",
+    },
+}
+
 
 _AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
     "type": "input",
@@ -217,6 +225,7 @@ def _build_options_block(
     is_high = severity in HIGH_SEVERITIES
     if is_high:
         options.append(_SKIP_PAGING_OPTION)
+        options.append(_HIGH_SEVERITY_STATUS_CHANNEL_OPTION)
     else:
         options.append(_STATUS_CHANNEL_OPTION)
 

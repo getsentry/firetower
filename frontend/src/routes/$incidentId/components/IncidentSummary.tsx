@@ -8,6 +8,7 @@ import {Pill} from 'components/Pill';
 
 import {content, fontSize, space} from '../../../styles/tokens.stylex';
 import {ServiceTierSchema, SeveritySchema, StatusSchema} from '../../types';
+import {createStatusChannelMutationOptions} from '../queries/createStatusChannelMutationOptions';
 import {createTagMutationOptions} from '../queries/createTagMutationOptions';
 import type {IncidentDetail} from '../queries/incidentDetailQueryOptions';
 import {tagsQueryOptions} from '../queries/tagsQueryOptions';
@@ -38,6 +39,11 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
     updateIncidentFieldMutationOptions(queryClient)
   );
   const createTag = useMutation(createTagMutationOptions(queryClient));
+  const createStatusChannel = useMutation(
+    createStatusChannelMutationOptions(queryClient)
+  );
+  const canCreateStatusChannel =
+    !!incident.external_links.slack && !incident.external_links.slack_status;
 
   const {data: affectedServiceSuggestions = []} = useQuery(
     tagsQueryOptions('AFFECTED_SERVICE')
@@ -74,6 +80,10 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
     });
   };
 
+  const handleCreateStatusChannel = async () => {
+    await createStatusChannel.mutateAsync(incident.id);
+  };
+
   return (
     <Card>
       <div {...stylex.props(styles.header)}>
@@ -88,6 +98,9 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
           <OverflowMenu
             isPrivate={incident.is_private}
             onToggleVisibility={handleVisibilityToggle}
+            onCreateStatusChannel={
+              canCreateStatusChannel ? handleCreateStatusChannel : undefined
+            }
           />
         </div>
       </div>

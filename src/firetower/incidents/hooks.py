@@ -559,16 +559,14 @@ def _create_status_channel_for_context(
 
     Returns the status channel ID if created, None otherwise.
     """
-    if ctx.severity not in HIGH_SEVERITIES and not ctx.force_status_channel:
-        return None
-
-    if ctx.is_private:
+    auto_create = not ctx.is_private and ctx.severity in HIGH_SEVERITIES
+    if not auto_create and not ctx.force_status_channel:
         return None
 
     status_channel_name = f"{ctx.channel_name}-status"
     try:
         status_channel_id = slack_service.create_channel(
-            status_channel_name, is_private=False
+            status_channel_name, is_private=ctx.is_private
         )
     except Exception:
         logger.exception(f"Failed to create status channel {status_channel_name}")
@@ -611,9 +609,10 @@ def _create_status_channel_for_context(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in users_to_invite:
         users_to_invite.append(ctx.reporter_slack_id)
 
-    for uid in get_auto_invite_ids(ctx.affected_services):
-        if uid not in users_to_invite:
-            users_to_invite.append(uid)
+    if not ctx.is_private:
+        for uid in get_auto_invite_ids(ctx.affected_services):
+            if uid not in users_to_invite:
+                users_to_invite.append(uid)
 
     if users_to_invite:
         try:

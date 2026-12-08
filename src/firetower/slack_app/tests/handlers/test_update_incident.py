@@ -175,12 +175,12 @@ class TestUpdateIncidentModal:
         block_ids = {b["block_id"] for b in modal["blocks"]}
         assert "status_channel_block" not in block_ids
 
-    def test_status_channel_checkbox_hidden_for_private_incident(self, incident):
+    def test_status_channel_checkbox_shown_for_private_incident(self, incident):
         incident.is_private = True
         incident.save()
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         block_ids = {b["block_id"] for b in modal["blocks"]}
-        assert "status_channel_block" not in block_ids
+        assert "status_channel_block" in block_ids
 
 
 @pytest.mark.django_db

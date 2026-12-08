@@ -137,15 +137,16 @@ class TestBuildNewIncidentModal:
         assert "create_status_channel" in _option_values(modal)
         assert "create_status_channel" not in _initial_values(modal)
 
-    def test_status_channel_option_absent_for_high_severity(self):
+    def test_status_channel_option_present_for_high_severity(self):
         modal = _build_new_incident_modal(severity="P1")
-        assert "create_status_channel" not in _option_values(modal)
+        assert "create_status_channel" in _option_values(modal)
+        assert "create_status_channel" not in _initial_values(modal)
 
-    def test_selected_options_drops_status_channel_for_high_severity(self):
+    def test_selected_options_preserves_status_channel_for_high_severity(self):
         modal = _build_new_incident_modal(
             severity="P0", selected_options={"create_status_channel"}
         )
-        assert "create_status_channel" not in _initial_values(modal)
+        assert _initial_values(modal) == {"create_status_channel"}
 
     def test_private_option_always_present(self):
         modal = _build_new_incident_modal()

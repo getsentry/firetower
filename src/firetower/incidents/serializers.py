@@ -375,7 +375,8 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                      root_cause_tags, impact_type_tags, create_status_channel
 
     create_status_channel: Write-only. When true, create a status channel even if
-    the incident is not P0/P1. On update, does nothing if one already exists.
+    the incident is private or not P0/P1. On update, does nothing if one already
+    exists.
 
     captain/reporter: Email address of the user
     external_links format: {"slack": "url", "linear": "url", ...}

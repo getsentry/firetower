@@ -2546,17 +2546,38 @@ class TestCreateStatusChannel:
             type=ExternalLinkType.SLACK_STATUS
         ).exists()
 
+    @pytest.mark.parametrize("severity", [IncidentSeverity.P0, IncidentSeverity.P3])
     @patch("firetower.incidents.hooks._slack_service")
-    def test_force_still_skips_private_incident(self, mock_slack):
+    def test_force_creates_private_channel_for_private_incident(
+        self, mock_slack, settings, severity
+    ):
+        settings.SLACK = {"AUTO_INVITE": {"*": ["U_SRE1"]}}
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        captain = User.objects.create_user(
+            username="captain@example.com", email="captain@example.com"
+        )
+        ExternalProfile.objects.create(
+            user=captain, type=ExternalProfileType.SLACK, external_id="U_CAPTAIN"
+        )
         incident = Incident.objects.create(
             title="Sensitive",
-            severity=IncidentSeverity.P2,
+            severity=severity,
             is_private=True,
+            captain=captain,
         )
 
         _create_status_channel(incident, "C_MAIN", force=True)
 
-        mock_slack.create_channel.assert_not_called()
+        mock_slack.create_channel.assert_called_once_with(
+            f"{incident.incident_number.lower()}-status", is_private=True
+        )
+        mock_slack.invite_to_channel.assert_called_once_with("C_STATUS", ["U_CAPTAIN"])
+        assert incident.external_links.filter(
+            type=ExternalLinkType.SLACK_STATUS
+        ).exists()
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_creates_public_channel_for_public_incident(self, mock_slack, settings):
