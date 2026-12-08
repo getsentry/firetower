@@ -132,6 +132,22 @@ class TestBuildNewIncidentModal:
         modal = _build_new_incident_modal()
         assert "skip_paging" not in _option_values(modal)
 
+    def test_status_channel_option_present_for_low_severity(self):
+        modal = _build_new_incident_modal(severity="P2")
+        assert "create_status_channel" in _option_values(modal)
+        assert "create_status_channel" not in _initial_values(modal)
+
+    def test_status_channel_option_present_for_high_severity(self):
+        modal = _build_new_incident_modal(severity="P1")
+        assert "create_status_channel" in _option_values(modal)
+        assert "create_status_channel" not in _initial_values(modal)
+
+    def test_selected_options_preserves_status_channel_for_high_severity(self):
+        modal = _build_new_incident_modal(
+            severity="P0", selected_options={"create_status_channel"}
+        )
+        assert _initial_values(modal) == {"create_status_channel"}
+
     def test_private_option_always_present(self):
         modal = _build_new_incident_modal()
         assert "private" in _option_values(modal)
@@ -534,6 +550,42 @@ class TestNewIncidentSubmission:
 
         mock_hook.assert_called_once()
         assert mock_hook.call_args[1]["skip_paging"] is False
+        assert mock_hook.call_args[1]["create_status_channel"] is False
+
+    @patch("firetower.incidents.serializers.on_incident_created")
+    @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
+    def test_create_status_channel_passed_to_hook(
+        self, mock_get_user, mock_hook, settings
+    ):
+        settings.HOOKS_ENABLED = True
+        mock_get_user.return_value = self.user
+
+        ack = MagicMock()
+        client = MagicMock()
+        body = {"user": {"id": "U_TEST"}}
+        view = {
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Customer-facing P2"}},
+                    "severity_block": {
+                        "severity": {
+                            "selected_option": {"value": "P2"},
+                        }
+                    },
+                    "description_block": {"description": {"value": ""}},
+                    "options_block": {
+                        "incident_options": {
+                            "selected_options": [{"value": "create_status_channel"}]
+                        }
+                    },
+                }
+            }
+        }
+
+        handle_new_incident_submission(ack, body, view, client)
+
+        mock_hook.assert_called_once()
+        assert mock_hook.call_args[1]["create_status_channel"] is True
 
     def test_empty_title_returns_modal_error(self):
         ack = MagicMock()

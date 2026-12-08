@@ -10,9 +10,14 @@ import {background, content, radius, space} from '../../../styles/tokens.stylex'
 interface OverflowMenuProps {
   isPrivate: boolean;
   onToggleVisibility: () => Promise<void>;
+  onCreateStatusChannel?: () => Promise<void>;
 }
 
-export function OverflowMenu({isPrivate, onToggleVisibility}: OverflowMenuProps) {
+export function OverflowMenu({
+  isPrivate,
+  onToggleVisibility,
+  onCreateStatusChannel,
+}: OverflowMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -33,6 +38,19 @@ export function OverflowMenu({isPrivate, onToggleVisibility}: OverflowMenuProps)
       setIsLoading(false);
     }
   }, [onToggleVisibility]);
+
+  const handleCreateStatusChannel = useCallback(async () => {
+    if (!onCreateStatusChannel) return;
+    setIsOpen(false);
+    setIsLoading(true);
+    try {
+      await onCreateStatusChannel();
+    } catch (err) {
+      console.error('Failed to create status channel:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [onCreateStatusChannel]);
 
   const handleCancel = useCallback(() => {
     setShowConfirmation(false);
@@ -68,6 +86,16 @@ export function OverflowMenu({isPrivate, onToggleVisibility}: OverflowMenuProps)
           >
             {isPrivate ? 'Make incident public' : 'Convert to private incident'}
           </button>
+          {onCreateStatusChannel && (
+            <button
+              role="menuitem"
+              type="button"
+              onClick={handleCreateStatusChannel}
+              {...stylex.props(styles.menuItem)}
+            >
+              Create status channel
+            </button>
+          )}
         </PopoverContent>
       </Popover>
 
