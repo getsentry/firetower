@@ -1,0 +1,134 @@
+from unittest.mock import patch
+
+import pytest
+from django.utils import timezone
+
+from firetower.incidents.hooks import _create_outage_annotation_if_data_loss
+from firetower.incidents.models import (
+    ExternalLink,
+    ExternalLinkType,
+    Incident,
+    IncidentSeverity,
+    Tag,
+    TagType,
+)
+
+MOCK_CONFIG = {
+    "ORG_SLUG": "sentry",
+    "BASE_URL": "https://sentry.io",
+    "API_TOKEN": "sntrys_test",
+    "DATA_LOSS_IMPACT_TAG": "Data Loss",
+}
+
+
+def _incident_with_impact(*impact_names: str) -> Incident:
+    incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P0)
+    for name in impact_names:
+        tag = Tag.objects.create(name=name, type=TagType.IMPACT_TYPE, approved=True)
+        incident.impact_type_tags.add(tag)
+    return incident
+
+
+@pytest.mark.django_db
+class TestCreateOutageAnnotationIfDataLoss:
+    def test_fires_when_data_loss_tagged(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("Data Loss")
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_called_once()
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["tags"] == {"incident": incident.incident_number}
+        assert kwargs["start_timestamp"] <= kwargs["end_timestamp"]
+
+    def test_includes_region_and_statuspage_id(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("Data Loss")
+        region = Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
+        incident.affected_region_tags.add(region)
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.STATUSPAGE,
+            url="https://status.sentry.io/incidents/yjb33bq3hmpr",
+        )
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["tags"] == {
+            "incident": incident.incident_number,
+            "region": "us-east-1",
+            "statuspage_incident": "yjb33bq3hmpr",
+        }
+        assert kwargs["title"] == "Sentry Outage in US EAST"
+        assert "US EAST" in kwargs["description"]
+
+    def test_match_is_case_insensitive(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("data loss")
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_called_once()
+
+    def test_skips_without_data_loss_tag(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("Latency")
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_not_called()
+
+    def test_skips_private_incident(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("Data Loss")
+        incident.is_private = True
+        incident.save()
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_not_called()
+
+    def test_orders_window_when_milestones_equal(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        incident = _incident_with_impact("Data Loss")
+        now = timezone.now()
+        incident.time_started = now
+        incident.time_mitigated = now
+        incident.save()
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_called_once()
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["end_timestamp"] > kwargs["start_timestamp"]
+
+    def test_skips_when_unconfigured(self, settings):
+        settings.SENTRY_ANNOTATIONS = None
+        incident = _incident_with_impact("Data Loss")
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            _create_outage_annotation_if_data_loss(incident)
+
+        mock_create.assert_not_called()

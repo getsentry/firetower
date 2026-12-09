@@ -227,6 +227,7 @@ DATABASES = {
         "ENGINE": "firetower.db_backend",
         "NAME": config.postgres.db,
         "HOST": config.postgres.host,
+        "PORT": os.environ.get("DJANGO_PG_PORT", ""),
         "USER": config.postgres.user,
         "PASSWORD": config.postgres.password,
         "FALLBACK_PASSWORDS": config.postgres.fallback_passwords,
@@ -328,6 +329,24 @@ STATUSPAGE: StatuspageSettings | None = (
         "WARNING_BUFFER_MINUTES": config.statuspage.warning_buffer_minutes,
     }
     if config.statuspage
+    else None
+)
+
+class SentryAnnotationsSettings(TypedDict):
+    ORG_SLUG: str
+    BASE_URL: str
+    API_TOKEN: str
+    DATA_LOSS_IMPACT_TAG: str
+
+
+SENTRY_ANNOTATIONS: SentryAnnotationsSettings | None = (
+    {
+        "ORG_SLUG": config.sentry_annotations.org_slug,
+        "BASE_URL": config.sentry_annotations.base_url,
+        "API_TOKEN": config.sentry_annotations.api_token,
+        "DATA_LOSS_IMPACT_TAG": config.sentry_annotations.data_loss_impact_tag,
+    }
+    if config.sentry_annotations
     else None
 )
 

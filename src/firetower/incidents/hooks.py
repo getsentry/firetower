@@ -27,7 +27,9 @@ from firetower.integrations.services import (
     DatadogService,
     LinearService,
     PagerDutyService,
+    SentryAnnotationsService,
     SlackService,
+    StatuspageService,
 )
 from firetower.integrations.services.notion import NotionService, extract_notion_page_id
 from firetower.integrations.services.slack import escape_slack_text
@@ -1581,6 +1583,72 @@ def on_incident_created(
         )
 
 
+def _create_outage_annotation_if_data_loss(incident: Incident) -> None:
+    """On the close edge, mark a data-loss outage on Sentry charts.
+
+    Data loss is read from the captain's impact-type tags, which are already
+    required on every incident, so this needs no new field. Private incidents are
+    skipped. The window is the incident's own started/mitigated milestones, with
+    created_at and now as fallbacks.
+    """
+    service = SentryAnnotationsService()
+    if not service.configured or incident.is_private:
+        return
+
+    data_loss_tag = service.data_loss_impact_tag
+    if data_loss_tag.lower() not in {
+        name.lower() for name in incident.impact_type_tag_names
+    }:
+        return
+
+    start = incident.time_started or incident.created_at
+    end = incident.time_mitigated or timezone.now()
+    # Sentry rejects a range whose end is not after its start. Milestones can be
+    # unset or out of order, so fall back to a window that ends now.
+    if end <= start:
+        end = timezone.now()
+    if end <= start:
+        return
+
+    regions = incident.affected_region_tag_names
+    tags = {"incident": incident.incident_number}
+    if regions:
+        tags["region"] = ", ".join(regions)
+    statuspage_id = _statuspage_incident_id(incident)
+    if statuspage_id:
+        tags["statuspage_incident"] = statuspage_id
+
+    display_regions = ", ".join(_format_region(r) for r in regions)
+    where = f" in {display_regions}" if regions else ""
+    service.create_outage_annotation(
+        title=f"Sentry Outage{where}",
+        description=(
+            f"Sentry had an outage{where} that caused data loss during this window."
+        ),
+        start_timestamp=start,
+        end_timestamp=end,
+        tags=tags,
+    )
+
+
+def _format_region(region: str) -> str:
+    """``us-east-1`` -> ``US EAST`` for human-facing text. A trailing numeric
+    segment (the zone index) is dropped; the raw value stays in the region tag."""
+    parts = region.split("-")
+    if parts and parts[-1].isdigit():
+        parts = parts[:-1]
+    return " ".join(parts).upper()
+
+
+def _statuspage_incident_id(incident: Incident) -> str | None:
+    """The public status.sentry.io incident id, parsed from the incident's
+    statuspage link (the last path segment of its /incidents/<id> URL)."""
+    url = incident.external_links_dict.get("statuspage")
+    if not url:
+        return None
+    return StatuspageService().extract_incident_id_from_url(url)
+
+
 def on_status_changed(incident: Incident, old_status: str) -> None:
     channel_id: str | None = None
     try:
@@ -1610,6 +1678,18 @@ def on_status_changed(incident: Incident, old_status: str) -> None:
             trigger_slack_dump_async(get_bolt_app().client, channel_id, incident)
         except Exception:
             logger.exception(f"Failed to trigger slack dump for incident {incident.id}")
+
+    if old_status == IncidentStatus.ACTIVE and incident.status in (
+        IncidentStatus.MITIGATED,
+        IncidentStatus.DONE,
+        IncidentStatus.POSTMORTEM,
+    ):
+        try:
+            _create_outage_annotation_if_data_loss(incident)
+        except Exception:
+            logger.exception(
+                f"Failed to create outage annotation for incident {incident.id}"
+            )
 
 
 def on_severity_changed(incident: Incident, old_severity: str) -> None:

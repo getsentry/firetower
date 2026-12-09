@@ -136,3 +136,12 @@ warning_buffer_minutes = 5
 # Set to enable statuspage reminders; omit to disable them
 # initial_reminder_delay_minutes = 20
 # followup_reminder_delay_minutes = 60
+
+[sentry_annotations]
+# When this section is present, Firetower writes an outage annotation to Sentry
+# on incident close if the incident is tagged as data loss.
+org_slug = "sentry"
+base_url = "https://sentry.io"
+api_token = ""  # Overridable via SENTRY_ANNOTATIONS_API_TOKEN
+# Impact-type tag that marks an incident as data loss.
+data_loss_impact_tag = "Data Loss"
