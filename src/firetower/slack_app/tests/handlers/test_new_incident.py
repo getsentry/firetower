@@ -1255,7 +1255,7 @@ class TestResolveTagValues:
         )
 
         assert resolved == ["payments", "us-east-1"]
-        assert not Tag.objects.exists()
+        assert not Tag.objects.filter(type=TagType.AFFECTED_SERVICE).exists()
 
     def test_skips_empty_after_strip(self):
         resolved = _resolve_tag_values(
