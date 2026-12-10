@@ -30,6 +30,7 @@ from firetower.incidents.models import Incident, IncidentStatus, Tag, TagType
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.integrations.services import SlackService
 from firetower.integrations.services.slack import escape_slack_text
+from firetower.slack_app.handlers.backfill_incident import schedule_backfill
 from firetower.slack_app.handlers.utils import (
     _DEFAULT_SEVERITY,
     CREATE_TAG_PREFIX,
@@ -112,8 +113,9 @@ def _create_fallback_channel(
         _slack_service.post_message(
             channel_id,
             f":warning: This channel was created in degraded mode ({channel_reason}). "
-            "The incident has NOT been recorded in Firetower. Once the issue is "
-            "resolved, run `/ft backfill` in this channel to record it. "
+            "The incident has NOT been recorded in Firetower yet. Firetower will attempt "
+            "automatic backfill if the database is reachable; you can also run "
+            "`/ft backfill` in this channel. "
             "Note: automated escalations (sentry-sudo) will not work for this "
             "incident — page Prod Eng directly if you need to escalate.",
         )
@@ -134,7 +136,7 @@ def _create_fallback_channel(
         alert_url=alert_url,
         force_status_channel=create_status_channel,
     )
-    decorate_incident_channel(ctx, _slack_service)
+    status_channel_id = decorate_incident_channel(ctx, _slack_service)
 
     # PD paging (after decoration, unlike normal path which pages early)
     try:
@@ -157,6 +159,17 @@ def _create_fallback_channel(
 
     ping_triage_bot(ctx, _slack_service)
 
+    scheduled = schedule_backfill(
+        channel_id,
+        slack_user_id,
+        {**form_data, "status_channel_id": status_channel_id},
+    )
+    recovery_message = (
+        "Firetower will retry automatically; you can also run `/ft backfill` in the channel. "
+        if scheduled
+        else "Automatic backfill is unavailable. Run `/ft backfill` in the channel once the issue is resolved. "
+    )
+
     # DM the user
     dm_reason = degraded_reason or "database issue"
     try:
@@ -165,8 +178,8 @@ def _create_fallback_channel(
             text=(
                 f"An incident channel has been created in degraded mode ({dm_reason}).\n"
                 f"Slack channel: <#{channel_id}>\n\n"
-                "The incident has NOT been recorded in Firetower. Once the issue is "
-                "resolved, run `/ft backfill` in the channel to record it. "
+                "The incident has NOT been recorded in Firetower yet. "
+                f"{recovery_message}"
                 "Automated escalations (sentry-sudo) will not work for this "
                 "incident — page Prod Eng directly if you need to escalate."
             ),
@@ -202,6 +215,16 @@ _HIGH_SEVERITY_STATUS_CHANNEL_OPTION: dict[str, Any] = {
 }
 
 
+_FORCE_DEGRADED_OPTION: dict[str, Any] = {
+    "text": {"type": "plain_text", "text": "Force degraded mode (test only)"},
+    "value": "force_degraded",
+}
+
+
+def _can_force_degraded() -> bool:
+    return settings.PROJECT_KEY == "TESTINC"
+
+
 _AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
     "type": "input",
     "block_id": "affected_service_block",
@@ -228,6 +251,9 @@ def _build_options_block(
         options.append(_HIGH_SEVERITY_STATUS_CHANNEL_OPTION)
     else:
         options.append(_STATUS_CHANNEL_OPTION)
+
+    if _can_force_degraded():
+        options.append(_FORCE_DEGRADED_OPTION)
 
     if selected_values is not None:
         initial_options.extend(o for o in options if o["value"] in selected_values)
@@ -553,6 +579,14 @@ def _fallback_form_data(
 ) -> dict[str, Any]:
     """Build the degraded-mode channel form data from a submitted modal view."""
     form = parse_incident_form_values(view, resolve_tags=False)
+    selected_services = (
+        view.get("state", {})
+        .get("values", {})
+        .get("affected_service_block", {})
+        .get("affected_service_tags", {})
+        .get("selected_options")
+        or []
+    )
     return {
         "title": form["title"],
         "severity": form["severity"] or _DEFAULT_SEVERITY.value,
@@ -560,6 +594,9 @@ def _fallback_form_data(
         "impact_summary": form["impact_summary"],
         "captain_slack_id": form["captain_slack_id"],
         "affected_service_tags": form["affected_service_tags"],
+        "affected_service_tag_values": [
+            option["value"] for option in selected_services
+        ],
         "is_private": is_private,
         "skip_paging": skip_paging,
         "create_status_channel": create_status_channel,
@@ -613,6 +650,18 @@ def handle_new_incident_submission(
             return
 
     ack()
+
+    if _can_force_degraded() and "force_degraded" in selected_values:
+        form_data = _fallback_form_data(
+            view,
+            is_private=is_private,
+            skip_paging=skip_paging,
+            create_status_channel=create_status_channel,
+        )
+        _create_fallback_channel(
+            client, slack_user_id, form_data, degraded_reason="forced for testing"
+        )
+        return
 
     try:
         form = parse_incident_form_values(view)

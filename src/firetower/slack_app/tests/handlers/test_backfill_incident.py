@@ -1,8 +1,14 @@
+import ast
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import OperationalError, connections
+from django.utils import timezone
+from django_q.tasks import Schedule
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.allocation import AllocatedIdentity, LinearUnavailable
@@ -14,11 +20,58 @@ from firetower.incidents.models import (
     IncidentSeverity,
 )
 from firetower.slack_app.bolt import handle_command
+from firetower.slack_app.handlers import backfill_incident
 from firetower.slack_app.handlers.backfill_incident import (
     _parse_channel_id_from_args,
     handle_backfill_command,
     handle_backfill_submission,
+    retry_backfill,
+    schedule_backfill,
 )
+
+
+@pytest.mark.django_db
+def test_schedule_retries_every_thirty_seconds():
+    now = timezone.now()
+    form = {"title": "Incident", "is_private": True, "captain_slack_id": None}
+    assert schedule_backfill("C_TEST", "U_TEST", form)
+    assert schedule_backfill("C_TEST", "U_TEST", form)
+    schedule = Schedule.objects.get(name="automatic_backfill_C_TEST")
+    assert schedule.schedule_type == Schedule.CRON
+    assert schedule.repeats == -1
+    assert schedule.next_run.second in (0, 30)
+    assert now <= schedule.next_run <= now + timedelta(seconds=30)
+    assert ast.literal_eval(schedule.kwargs) == {
+        "channel_id": "C_TEST",
+        "slack_user_id": "U_TEST",
+        "form": form,
+    }
+    with patch("django_q.models.localtime", return_value=schedule.next_run):
+        assert schedule.calculate_next_run() == schedule.next_run + timedelta(
+            seconds=30
+        )
+
+
+def test_schedule_returns_false_when_db_unavailable():
+    with patch.object(Schedule.objects, "get_or_create", side_effect=OperationalError):
+        assert not schedule_backfill("C_TEST", "U_TEST", {})
+
+
+@pytest.mark.django_db
+def test_channel_lock_prevents_concurrent_backfill():
+    def try_lock():
+        try:
+            with backfill_incident._lock_channel("C_TEST"):
+                return True
+        except backfill_incident.BackfillError:
+            return False
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with backfill_incident._lock_channel("C_TEST"):
+            assert not executor.submit(try_lock).result(timeout=5)
+        assert executor.submit(try_lock).result(timeout=5)
 
 
 class TestParseChannelIdFromArgs:
@@ -205,6 +258,111 @@ class TestBackfillSubmission:
             external_id="U_TEST",
         )
         IncidentCounter.objects.update_or_create(pk=1, defaults={"next_id": 2050})
+
+    @patch.object(backfill_incident, "sync_incident_participants_from_slack")
+    @patch.object(backfill_incident, "_slack_service")
+    @patch.object(backfill_incident, "get_or_create_user_from_slack_id")
+    @patch.object(backfill_incident, "adopt_on_create_enabled", return_value=True)
+    @patch.object(backfill_incident, "populate_linear_parent")
+    @patch("firetower.incidents.serializers.adopt_on_create_enabled", return_value=True)
+    @patch("firetower.incidents.serializers.allocate_incident_identity")
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_automatic_backfill_retries_and_recovers(
+        self,
+        mock_hook,
+        mock_allocate,
+        mock_adopt_serializer,
+        mock_populate,
+        mock_adopt,
+        mock_get_user,
+        mock_slack,
+        mock_sync,
+    ):
+        mock_get_user.side_effect = [
+            OperationalError,
+            self.user,
+            self.user,
+            self.user,
+            self.user,
+        ]
+        mock_allocate.side_effect = [
+            LinearUnavailable,
+            AllocatedIdentity(2050, "uuid-x", "https://linear.app/issue/x"),
+        ]
+        mock_slack.build_channel_url.side_effect = lambda channel: (
+            f"https://slack.com/archives/{channel}"
+        )
+        mock_slack.get_channel_info.return_value = {
+            "name": "inc-fallback",
+            "is_private": False,
+        }
+        mock_slack.join_channel.return_value = True
+        assert schedule_backfill(
+            "C_TEST",
+            "U_TEST",
+            {
+                "title": "Recovered incident",
+                "severity": "P1",
+                "description": "Original description",
+                "impact_summary": "Original impact",
+                "captain_slack_id": "U_TEST",
+                "is_private": True,
+                "affected_service_tag_values": ["__create__:New service"],
+                "status_channel_id": "C_STATUS",
+            },
+        )
+        schedule = Schedule.objects.filter(name="automatic_backfill_C_TEST")
+        kwargs = ast.literal_eval(schedule.get().kwargs)
+        for _ in range(2):
+            retry_backfill(**kwargs)
+            assert not Incident.objects.exists()
+            assert schedule.exists()
+            mock_slack.client.chat_postMessage.assert_not_called()
+        retry_backfill(**kwargs)
+        retry_backfill(**kwargs)
+        incident = Incident.objects.get()
+        assert incident.title == "Recovered incident"
+        assert incident.severity == IncidentSeverity.P1
+        assert incident.description == "Original description"
+        assert incident.impact_summary == "Original impact"
+        assert incident.is_private
+        assert incident.captain == self.user
+        assert incident.reporter == self.user
+        assert incident.affected_service_tags.get().name == "New service"
+        assert incident.linear_parent_issue_id == "uuid-x"
+        mock_populate.assert_called_once_with(
+            incident, "https://linear.app/issue/x", channel_id="C_TEST"
+        )
+        assert (
+            incident.external_links_dict["slack"] == "https://slack.com/archives/C_TEST"
+        )
+        assert (
+            incident.external_links_dict["slack_status"]
+            == "https://slack.com/archives/C_STATUS"
+        )
+        assert not schedule.exists()
+        mock_hook.assert_not_called()
+        mock_sync.assert_called_once()
+        mock_slack.post_message.assert_called_once()
+        assert "recorded this incident" in mock_slack.post_message.call_args.args[1]
+
+    @patch.object(backfill_incident, "_setup_channel_for_incident")
+    @patch.object(backfill_incident, "_slack_service")
+    def test_manual_backfill_wins_before_retry(self, mock_slack, mock_setup):
+        mock_slack.build_channel_url.return_value = "https://slack.com/archives/C_TEST"
+        mock_slack.get_channel_info.return_value = {
+            "name": "inc-fallback",
+            "is_private": False,
+        }
+        client = MagicMock()
+        assert schedule_backfill("C_TEST", "U_TEST", {})
+        handle_backfill_submission(
+            MagicMock(), {"user": {"id": "U_TEST"}}, self._build_view(), client
+        )
+        retry_backfill("C_TEST", "U_TEST", {})
+        assert Incident.objects.count() == 1
+        assert not Schedule.objects.filter(name="automatic_backfill_C_TEST").exists()
+        mock_setup.assert_called_once()
 
     def _build_view(self, channel_id="C_TEST", title="Test Backfill"):
         return {
