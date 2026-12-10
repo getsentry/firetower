@@ -647,3 +647,246 @@ class TestBackfillSubmission:
         msg = client.chat_postMessage.call_args[1]["text"]
         assert "/ft backfill" in msg
         assert "Linear" in msg
+
+
+@pytest.mark.django_db
+class TestBackfillStatusChannel:
+    def setup_method(self):
+        self.user = User.objects.create_user(
+            username="test@example.com", email="test@example.com"
+        )
+        ExternalProfile.objects.create(
+            user=self.user,
+            type=ExternalProfileType.SLACK,
+            external_id="U_TEST",
+        )
+        IncidentCounter.objects.update_or_create(pk=1, defaults={"next_id": 2050})
+        self.prefix = settings.PROJECT_KEY.lower()
+
+    def _build_view(self):
+        return {
+            "private_metadata": "C_TEST",
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Test Backfill"}},
+                    "severity_block": {
+                        "severity": {"selected_option": {"value": "P1"}}
+                    },
+                    "description_block": {"description": {"value": ""}},
+                    "impact_summary_block": {"impact_summary": {"value": ""}},
+                }
+            },
+        }
+
+    def _configure_slack(self, mock_slack_svc, status_name, history):
+        channel_names = {
+            "C_TEST": f"{self.prefix}-d826bdfb",
+            "C0STATUS": status_name,
+        }
+        mock_slack_svc.get_channel_info.side_effect = lambda channel_id: {
+            "id": channel_id,
+            "name": channel_names[channel_id],
+            "is_private": False,
+        }
+        mock_slack_svc.build_channel_url.side_effect = lambda channel_id: (
+            f"https://T0000.slack.com/archives/{channel_id}"
+        )
+        mock_slack_svc.join_channel.return_value = True
+        mock_slack_svc.rename_channel.return_value = True
+        mock_slack_svc.get_channel_history.return_value = history
+
+    def _submit(self, client):
+        handle_backfill_submission(
+            MagicMock(), {"user": {"id": "U_TEST"}}, self._build_view(), client
+        )
+        return Incident.objects.get(title="Test Backfill")
+
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.sync_incident_participants_from_slack"
+    )
+    @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.get_or_create_user_from_slack_id"
+    )
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_renames_and_links_degraded_status_channel(
+        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+    ):
+        mock_get_user.return_value = self.user
+        self._configure_slack(
+            mock_slack_svc,
+            f"{self.prefix}-d826bdfb-status",
+            [
+                {"text": "hello", "user": "U_TEST"},
+                {
+                    "text": "<#C0STATUS> has been created for status updates.",
+                    "bot_id": "B_FIRETOWER",
+                },
+            ],
+        )
+
+        incident = self._submit(MagicMock())
+
+        expected_name = incident.incident_number.lower()
+        mock_slack_svc.rename_channel.assert_any_call("C_TEST", expected_name)
+        mock_slack_svc.rename_channel.assert_any_call(
+            "C0STATUS", f"{expected_name}-status"
+        )
+        status_link = ExternalLink.objects.get(
+            incident=incident, type=ExternalLinkType.SLACK_STATUS
+        )
+        assert status_link.url.endswith("/archives/C0STATUS")
+        topic_channels = [
+            c.args[0] for c in mock_slack_svc.set_channel_topic.call_args_list
+        ]
+        assert topic_channels == ["C_TEST", "C0STATUS"]
+
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.sync_incident_participants_from_slack"
+    )
+    @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.get_or_create_user_from_slack_id"
+    )
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_ignores_status_announcement_not_from_a_bot(
+        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+    ):
+        mock_get_user.return_value = self.user
+        self._configure_slack(
+            mock_slack_svc,
+            f"{self.prefix}-d826bdfb-status",
+            [
+                {
+                    "text": "<#C0STATUS> has been created for status updates.",
+                    "user": "U_TEST",
+                }
+            ],
+        )
+
+        incident = self._submit(MagicMock())
+
+        assert mock_slack_svc.rename_channel.call_count == 1
+        assert not ExternalLink.objects.filter(
+            incident=incident, type=ExternalLinkType.SLACK_STATUS
+        ).exists()
+
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.sync_incident_participants_from_slack"
+    )
+    @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.get_or_create_user_from_slack_id"
+    )
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_ignores_announced_channel_with_unexpected_name(
+        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+    ):
+        mock_get_user.return_value = self.user
+        self._configure_slack(
+            mock_slack_svc,
+            "general",
+            [
+                {
+                    "text": "<#C0STATUS> has been created for status updates.",
+                    "bot_id": "B_OTHER",
+                }
+            ],
+        )
+
+        incident = self._submit(MagicMock())
+
+        assert mock_slack_svc.rename_channel.call_count == 1
+        assert not ExternalLink.objects.filter(
+            incident=incident, type=ExternalLinkType.SLACK_STATUS
+        ).exists()
+
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.sync_incident_participants_from_slack"
+    )
+    @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.get_or_create_user_from_slack_id"
+    )
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_status_rename_failure_posts_in_status_channel(
+        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+    ):
+        mock_get_user.return_value = self.user
+        self._configure_slack(
+            mock_slack_svc,
+            f"{self.prefix}-d826bdfb-status",
+            [
+                {
+                    "text": "<#C0STATUS> has been created for status updates.",
+                    "bot_id": "B_FIRETOWER",
+                }
+            ],
+        )
+        mock_slack_svc.rename_channel.side_effect = lambda channel_id, name: (
+            channel_id != "C0STATUS"
+        )
+        client = MagicMock()
+
+        incident = self._submit(client)
+
+        status_messages = [
+            c.kwargs["text"]
+            for c in client.chat_postMessage.call_args_list
+            if c.kwargs.get("channel") == "C0STATUS"
+        ]
+        assert len(status_messages) == 1
+        assert f"{incident.incident_number.lower()}-status" in status_messages[0]
+        assert ExternalLink.objects.filter(
+            incident=incident, type=ExternalLinkType.SLACK_STATUS
+        ).exists()
+
+    @patch(
+        "firetower.slack_app.handlers.backfill_incident.sync_incident_participants_from_slack"
+    )
+    @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
+    @patch("firetower.slack_app.bolt.get_bolt_app")
+    def test_retry_renames_linked_status_channel(
+        self, mock_get_bolt_app, mock_slack_svc, mock_sync
+    ):
+        incident = Incident(
+            title="Existing",
+            severity=IncidentSeverity.P1,
+            captain=self.user,
+            reporter=self.user,
+        )
+        incident.save()
+        expected_name = incident.incident_number.lower()
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK,
+            url="https://T0000.slack.com/archives/C_TEST",
+        )
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK_STATUS,
+            url="https://T0000.slack.com/archives/C0STATUS",
+        )
+        self._configure_slack(mock_slack_svc, f"{self.prefix}-d826bdfb-status", [])
+        mock_slack_svc.get_channel_info.side_effect = lambda channel_id: {
+            "id": channel_id,
+            "name": (
+                expected_name
+                if channel_id == "C_TEST"
+                else f"{self.prefix}-d826bdfb-status"
+            ),
+            "is_private": False,
+        }
+        mock_slack_svc.parse_channel_id_from_url.return_value = "C0STATUS"
+
+        handle_backfill_command(
+            MagicMock(),
+            {"channel_id": "C_TEST", "user_id": "U_TEST"},
+            {"command": "/ft", "text": "backfill"},
+            MagicMock(),
+        )
+
+        mock_slack_svc.rename_channel.assert_called_once_with(
+            "C0STATUS", f"{expected_name}-status"
+        )
+        mock_slack_svc.get_channel_history.assert_not_called()
