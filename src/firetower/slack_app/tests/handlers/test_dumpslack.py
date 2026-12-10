@@ -607,6 +607,60 @@ class TestTriggerSlackDump:
 
         mock_annotation.assert_called_once_with(refetched)
 
+    def test_notion_timeline_failure_does_not_block_annotation(self):
+        # A Notion failure must not block the milestone backfill or the Sentry push.
+        client = MagicMock()
+        mock_incident = MagicMock(is_private=False, pk=2000)
+        mock_incident.captain = None
+        mock_page = {"id": "page-id", "url": "https://notion.so/page-id"}
+        mock_notion_link = MagicMock(url="")
+        mock_notion = MagicMock()
+        mock_notion.create_postmortem_page.return_value = mock_page
+        mock_notion.add_timeline_to_page.side_effect = RuntimeError("Notion down")
+        mock_genai = MagicMock()
+        mock_genai.generate_timeline.return_value = "## Timeline\n- event\n"
+        with (
+            patch(
+                "firetower.slack_app.handlers.dumpslack.NotionService.from_settings",
+                return_value=mock_notion,
+            ),
+            patch(
+                "firetower.slack_app.handlers.dumpslack._get_channel_messages",
+                return_value=[],
+            ),
+            patch(
+                "firetower.slack_app.handlers.dumpslack.GenAIService.from_settings",
+                return_value=mock_genai,
+            ),
+            patch(
+                "firetower.slack_app.handlers.dumpslack._backfill_milestones"
+            ) as mock_backfill,
+            patch("firetower.slack_app.handlers.dumpslack.ExternalLink") as mock_el,
+            patch("firetower.slack_app.handlers.dumpslack.transaction"),
+            patch("firetower.slack_app.handlers.dumpslack.settings") as mock_settings,
+            patch(
+                "firetower.slack_app.handlers.dumpslack.Incident"
+            ) as mock_incident_model,
+            patch(
+                "firetower.slack_app.handlers.dumpslack.create_outage_annotation_if_data_loss"
+            ) as mock_annotation,
+        ):
+            mock_settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
+            mock_el.objects.select_for_update.return_value.get_or_create.return_value = (
+                mock_notion_link,
+                True,
+            )
+            mock_el.objects.select_for_update.return_value.get.return_value = (
+                mock_notion_link
+            )
+            refetched = MagicMock()
+            mock_incident_model.objects.get.return_value = refetched
+            _trigger_slack_dump(client, "C123", mock_incident)
+
+        # Notion failed, but backfill and the annotation still ran.
+        mock_backfill.assert_called_once()
+        mock_annotation.assert_called_once_with(refetched)
+
     def test_chat_post_message_failure_does_not_raise(self):
         client = MagicMock()
         client.chat_postMessage.side_effect = SlackApiError(

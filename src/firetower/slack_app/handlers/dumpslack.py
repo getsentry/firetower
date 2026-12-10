@@ -195,29 +195,40 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
                 )
         return
 
+    timeline = None
     try:
         genai = GenAIService.from_settings()
         if genai:
             timeline = genai.generate_timeline(
                 messages, incident_summary=incident.title
             )
-            if timeline:
-                notion.add_timeline_to_page(page_id, timeline)
-                _backfill_milestones(incident, timeline)
-                # Milestones are now set, so record a data-loss outage annotation
-                # on Sentry charts using them. Re-read so the just-written
-                # timestamps are fresh. Best-effort: never break the dump.
-                try:
-                    create_outage_annotation_if_data_loss(
-                        Incident.objects.get(pk=incident.pk)
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to create outage annotation for incident %s",
-                        incident.pk,
-                    )
     except Exception:
-        logger.exception("Failed to add AI timeline to Notion page %s", page_id)
+        logger.exception("Failed to generate AI timeline for incident %s", incident.pk)
+
+    if timeline:
+        # Adding the timeline to Notion, backfilling milestones, and pushing the
+        # outage annotation are independent: a Notion failure must not block the
+        # milestone backfill or the Sentry push.
+        try:
+            notion.add_timeline_to_page(page_id, timeline)
+        except Exception:
+            logger.exception("Failed to add AI timeline to Notion page %s", page_id)
+
+        try:
+            _backfill_milestones(incident, timeline)
+        except Exception:
+            logger.exception(
+                "Failed to backfill milestones for incident %s", incident.pk
+            )
+
+        # Milestones are now set, so record a data-loss outage annotation on
+        # Sentry charts using them. Re-read so the just-written timestamps are fresh.
+        try:
+            create_outage_annotation_if_data_loss(Incident.objects.get(pk=incident.pk))
+        except Exception:
+            logger.exception(
+                "Failed to create outage annotation for incident %s", incident.pk
+            )
 
     if notion_page_created:
         try:
