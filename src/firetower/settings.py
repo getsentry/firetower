@@ -227,7 +227,6 @@ DATABASES = {
         "ENGINE": "firetower.db_backend",
         "NAME": config.postgres.db,
         "HOST": config.postgres.host,
-        "PORT": os.environ.get("DJANGO_PG_PORT", ""),
         "USER": config.postgres.user,
         "PASSWORD": config.postgres.password,
         "FALLBACK_PASSWORDS": config.postgres.fallback_passwords,

@@ -12,6 +12,7 @@ from slack_sdk.errors import SlackApiError
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import ExternalLink, ExternalLinkType, Incident
+from firetower.incidents.outage_annotations import create_outage_annotation_if_data_loss
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.integrations.services.genai import GenAIService, parse_key_timestamps
 from firetower.integrations.services.notion import NotionService, extract_notion_page_id
@@ -203,6 +204,18 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
             if timeline:
                 notion.add_timeline_to_page(page_id, timeline)
                 _backfill_milestones(incident, timeline)
+                # Milestones are now set, so record a data-loss outage annotation
+                # on Sentry charts using them. Re-read so the just-written
+                # timestamps are fresh. Best-effort: never break the dump.
+                try:
+                    create_outage_annotation_if_data_loss(
+                        Incident.objects.get(pk=incident.pk)
+                    )
+                except Exception:
+                    logger.exception(
+                        "Failed to create outage annotation for incident %s",
+                        incident.pk,
+                    )
     except Exception:
         logger.exception("Failed to add AI timeline to Notion page %s", page_id)
 
