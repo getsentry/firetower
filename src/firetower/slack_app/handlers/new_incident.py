@@ -215,6 +215,16 @@ _HIGH_SEVERITY_STATUS_CHANNEL_OPTION: dict[str, Any] = {
 }
 
 
+_FORCE_DEGRADED_OPTION: dict[str, Any] = {
+    "text": {"type": "plain_text", "text": "Force degraded mode (test only)"},
+    "value": "force_degraded",
+}
+
+
+def _can_force_degraded() -> bool:
+    return settings.PROJECT_KEY == "TESTINC"
+
+
 _AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
     "type": "input",
     "block_id": "affected_service_block",
@@ -241,6 +251,9 @@ def _build_options_block(
         options.append(_HIGH_SEVERITY_STATUS_CHANNEL_OPTION)
     else:
         options.append(_STATUS_CHANNEL_OPTION)
+
+    if _can_force_degraded():
+        options.append(_FORCE_DEGRADED_OPTION)
 
     if selected_values is not None:
         initial_options.extend(o for o in options if o["value"] in selected_values)
@@ -637,6 +650,18 @@ def handle_new_incident_submission(
             return
 
     ack()
+
+    if _can_force_degraded() and "force_degraded" in selected_values:
+        form_data = _fallback_form_data(
+            view,
+            is_private=is_private,
+            skip_paging=skip_paging,
+            create_status_channel=create_status_channel,
+        )
+        _create_fallback_channel(
+            client, slack_user_id, form_data, degraded_reason="forced for testing"
+        )
+        return
 
     try:
         form = parse_incident_form_values(view)
