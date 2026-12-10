@@ -3,12 +3,16 @@ from unittest.mock import patch
 import pytest
 from django.utils import timezone
 
-from firetower.incidents.hooks import _create_outage_annotation_if_data_loss
+from firetower.incidents.hooks import (
+    _create_outage_annotation_if_data_loss,
+    on_incident_updated,
+)
 from firetower.incidents.models import (
     ExternalLink,
     ExternalLinkType,
     Incident,
     IncidentSeverity,
+    IncidentStatus,
     Tag,
     TagType,
 )
@@ -87,6 +91,37 @@ class TestCreateOutageAnnotationIfDataLoss:
             _create_outage_annotation_if_data_loss(incident)
 
         mock_create.assert_called_once()
+
+    def test_wired_into_on_incident_updated_close_edge(self, settings):
+        # The production path: the serializer calls on_incident_updated, not
+        # on_status_changed. Prove the annotation fires on an Active -> Mitigated close.
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        settings.HOOKS_ENABLED = True
+        incident = _incident_with_impact("data-loss")
+        incident.status = IncidentStatus.MITIGATED
+        incident.save()
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            on_incident_updated(incident, old_status=IncidentStatus.ACTIVE)
+
+        mock_create.assert_called_once()
+
+    def test_not_fired_on_non_close_status_change(self, settings):
+        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
+        settings.HOOKS_ENABLED = True
+        incident = _incident_with_impact("data-loss")
+        incident.status = IncidentStatus.DONE
+        incident.save()
+
+        with patch(
+            "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
+        ) as mock_create:
+            # Mitigated -> Done is not the Active close edge.
+            on_incident_updated(incident, old_status=IncidentStatus.MITIGATED)
+
+        mock_create.assert_not_called()
 
     def test_skips_without_data_loss_tag(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG

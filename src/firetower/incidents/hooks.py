@@ -1709,18 +1709,6 @@ def on_status_changed(incident: Incident, old_status: str) -> None:
         except Exception:
             logger.exception(f"Failed to trigger slack dump for incident {incident.id}")
 
-    if old_status == IncidentStatus.ACTIVE and incident.status in (
-        IncidentStatus.MITIGATED,
-        IncidentStatus.DONE,
-        IncidentStatus.POSTMORTEM,
-    ):
-        try:
-            _create_outage_annotation_if_data_loss(incident)
-        except Exception:
-            logger.exception(
-                f"Failed to create outage annotation for incident {incident.id}"
-            )
-
 
 def on_severity_changed(incident: Incident, old_severity: str) -> None:
     try:
@@ -2044,6 +2032,21 @@ def on_incident_updated(
         except Exception:
             logger.exception(
                 f"Failed to trigger slack dump in on_incident_updated for incident {incident.id}"
+            )
+
+    # Close edge into a mitigated/terminal state: record a data-loss outage
+    # annotation on Sentry charts. Channel-independent, so it is not gated on
+    # channel_id above.
+    if old_status == IncidentStatus.ACTIVE and incident.status in (
+        IncidentStatus.MITIGATED,
+        IncidentStatus.DONE,
+        IncidentStatus.POSTMORTEM,
+    ):
+        try:
+            _create_outage_annotation_if_data_loss(incident)
+        except Exception:
+            logger.exception(
+                f"Failed to create outage annotation in on_incident_updated for incident {incident.id}"
             )
 
     # Status change into a mitigated/terminal state: resolve any PD pages we sent.
