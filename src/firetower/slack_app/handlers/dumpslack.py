@@ -207,9 +207,7 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
     except Exception:
         logger.exception("Failed to add AI timeline to Notion page %s", page_id)
 
-    # Independent of the AI timeline: the annotation reads the incident's milestones
-    # and falls back to created_at/now when they are missing, so it still runs when
-    # GenAI is off or produced nothing. Re-read so any backfilled milestones are fresh.
+    # Not gated on the AI timeline; re-read so any backfilled milestones are fresh.
     try:
         create_outage_annotation_if_data_loss(Incident.objects.get(pk=incident.pk))
     except Exception:

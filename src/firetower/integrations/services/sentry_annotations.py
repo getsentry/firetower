@@ -10,12 +10,8 @@ REQUEST_TIMEOUT_SECONDS = 15
 
 
 class SentryAnnotationsService:
-    """Writes outage range annotations to the Sentry timeseries annotations API.
-
-    One Sentry service-account token, scoped to the Sentry org, authenticates as a
-    bearer token. The annotation marks the outage window on Sentry charts so a
-    reader can see why the data moved.
-    """
+    """Writes outage annotations to the Sentry timeseries annotations API, authed
+    with a Sentry service-account token scoped to the Sentry org."""
 
     def __init__(self) -> None:
         config = getattr(settings, "SENTRY_ANNOTATIONS", None)
@@ -56,9 +52,7 @@ class SentryAnnotationsService:
         end_timestamp: datetime,
         tags: dict[str, str] | None = None,
     ) -> dict | None:
-        """Create one range annotation for a closed outage. Returns the created row,
-        or None when not configured. Raises on an API error so the caller can log it.
-        """
+        """Create one range annotation. Raises on an API error so the caller can log it."""
         if not self.configured:
             logger.warning(
                 "SentryAnnotationsService not configured; skipping annotation"

@@ -18,17 +18,10 @@ def _format_region(region: str) -> str:
 
 
 def create_outage_annotation_if_data_loss(incident: Incident) -> None:
-    """Mark a data-loss outage on Sentry charts, using the incident's milestones.
+    """Mark a data-loss outage on Sentry charts.
 
-    Called on every postmortem run, so later human edits to the milestones are
-    pushed too. Sentry upserts on the ``incident`` tag: a re-push updates the same
-    annotation's window to the latest values rather than creating a second one.
-
-    The window is the LLM/human milestones (``time_started``/``time_mitigated``),
-    falling back to ``created_at`` and now when a milestone is missing; the
-    fallback is logged so we can see how often it happens. The only tag is the
-    Firetower incident number, which is also the upsert key. Region is shown in
-    the human text, not stored as a tag.
+    Runs on every postmortem dump; Sentry upserts on the ``incident`` tag, so a
+    re-push updates the same annotation rather than adding another.
     """
     service = SentryAnnotationsService()
     if not service.configured or incident.is_private:

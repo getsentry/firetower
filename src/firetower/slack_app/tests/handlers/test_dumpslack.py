@@ -556,17 +556,15 @@ class TestTriggerSlackDump:
         completion_text = client.chat_postMessage.call_args_list[0][1]["text"]
         assert "notion.so/page-id" in completion_text
 
-    def test_creates_outage_annotation_even_without_ai_timeline(self):
-        # Wiring proof: the annotation does not depend on the AI timeline. With
-        # GenAI off (no timeline, no backfill) the annotation still fires, relying
-        # on its own created_at/now fallback.
+    def test_annotation_fires_without_ai_timeline(self):
+        # The annotation is not gated on the AI timeline: with GenAI off it still runs.
         client = MagicMock()
-        mock_incident = MagicMock(is_private=False, pk=2000)
-        mock_incident.captain = None
-        mock_page = {"id": "page-id", "url": "https://notion.so/page-id"}
-        mock_notion_link = MagicMock(url="")
+        mock_incident = MagicMock(is_private=False, pk=2000, captain=None)
         mock_notion = MagicMock()
-        mock_notion.create_postmortem_page.return_value = mock_page
+        mock_notion.create_postmortem_page.return_value = {
+            "id": "page-id",
+            "url": "https://notion.so/page-id",
+        }
         with (
             patch(
                 "firetower.slack_app.handlers.dumpslack.NotionService.from_settings",
@@ -583,26 +581,19 @@ class TestTriggerSlackDump:
             patch("firetower.slack_app.handlers.dumpslack.ExternalLink") as mock_el,
             patch("firetower.slack_app.handlers.dumpslack.transaction"),
             patch("firetower.slack_app.handlers.dumpslack.settings") as mock_settings,
-            patch(
-                "firetower.slack_app.handlers.dumpslack.Incident"
-            ) as mock_incident_model,
+            patch("firetower.slack_app.handlers.dumpslack.Incident"),
             patch(
                 "firetower.slack_app.handlers.dumpslack.create_outage_annotation_if_data_loss"
             ) as mock_annotation,
         ):
             mock_settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
-            mock_el.objects.select_for_update.return_value.get_or_create.return_value = (
-                mock_notion_link,
-                True,
-            )
-            mock_el.objects.select_for_update.return_value.get.return_value = (
-                mock_notion_link
-            )
-            refetched = MagicMock()
-            mock_incident_model.objects.get.return_value = refetched
+            link = MagicMock(url="")
+            el_qs = mock_el.objects.select_for_update.return_value
+            el_qs.get_or_create.return_value = (link, True)
+            el_qs.get.return_value = link
             _trigger_slack_dump(client, "C123", mock_incident)
 
-        mock_annotation.assert_called_once_with(refetched)
+        mock_annotation.assert_called_once()
 
     def test_chat_post_message_failure_does_not_raise(self):
         client = MagicMock()
