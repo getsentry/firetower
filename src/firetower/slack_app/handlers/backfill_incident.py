@@ -3,17 +3,11 @@ import logging
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
-from threading import Event, Lock
 from typing import Any
 
 from django.conf import settings
-from django.db import (
-    InterfaceError,
-    OperationalError,
-    close_old_connections,
-    connection,
-)
+from django.db import InterfaceError, OperationalError, connection
+from django_q.tasks import Schedule
 
 from firetower.auth.services import get_or_create_user_from_slack_id
 from firetower.incidents.allocation import LinearUnavailable, adopt_on_create_enabled
@@ -40,98 +34,87 @@ from firetower.slack_app.handlers.utils import (
 
 logger = logging.getLogger(__name__)
 _slack_service = SlackService()
-BACKFILL_RETRY_SECONDS = 10
+BACKFILL_CRON = "* * * * * */30"
 
 
-@dataclass(frozen=True)
-class PendingBackfill:
-    channel_id: str
-    slack_user_id: str
-    form: dict
-    client: Any
+def _backfill_schedule_name(channel_id: str) -> str:
+    return f"automatic_backfill_{channel_id}"
 
 
-_pending_lock = Lock()
-_pending: dict[str, PendingBackfill] = {}
-
-
-def enqueue_backfill(
-    channel_id: str, slack_user_id: str, form: dict, client: Any
-) -> None:
-    with _pending_lock:
-        _pending[channel_id] = PendingBackfill(
-            channel_id, slack_user_id, form.copy(), client
+def schedule_backfill(channel_id: str, slack_user_id: str, form: dict) -> bool:
+    try:
+        Schedule.objects.get_or_create(
+            name=_backfill_schedule_name(channel_id),
+            defaults={
+                "func": "firetower.slack_app.handlers.backfill_incident.retry_backfill",
+                "kwargs": repr(
+                    {
+                        "channel_id": channel_id,
+                        "slack_user_id": slack_user_id,
+                        "form": form,
+                    }
+                ),
+                "schedule_type": Schedule.CRON,
+                "cron": BACKFILL_CRON,
+                "repeats": -1,
+            },
         )
-    logger.info("Queued automatic backfill for channel %s", channel_id)
+    except Exception:
+        logger.exception(
+            "Could not schedule automatic backfill for %s; manual backfill required",
+            channel_id,
+        )
+        return False
+    logger.info("Scheduled automatic backfill for %s", channel_id)
+    return True
 
 
-def retry_pending_backfills() -> None:
-    with _pending_lock:
-        pending = list(_pending.values())
-    for item in pending:
-        close_old_connections()
-        try:
-            _attempt_pending_backfill(item)
-        except (
-            OperationalError,
-            InterfaceError,
-            LinearUnavailable,
-            BackfillError,
-        ) as exc:
-            logger.warning(
-                "Automatic backfill still pending for %s: %s",
-                item.channel_id,
-                type(exc).__name__,
-            )
-        except Exception:
-            logger.exception("Automatic backfill failed for %s", item.channel_id)
-        finally:
-            close_old_connections()
-
-
-def _attempt_pending_backfill(item: PendingBackfill) -> None:
-    incident, created = record_backfill(item.channel_id, item.slack_user_id, item.form)
-    with _pending_lock:
-        _pending.pop(item.channel_id, None)
-    if not created:
-        logger.info(
-            "Channel %s already backfilled as %s",
-            item.channel_id,
-            incident.incident_number,
+def retry_backfill(channel_id: str, slack_user_id: str, form: dict) -> None:
+    schedule = Schedule.objects.filter(name=_backfill_schedule_name(channel_id))
+    if not schedule.exists():
+        return
+    try:
+        incident, created = record_backfill(channel_id, slack_user_id, form)
+    except (OperationalError, InterfaceError, LinearUnavailable, BackfillError) as exc:
+        logger.warning(
+            "Automatic backfill still pending for %s: %s",
+            channel_id,
+            type(exc).__name__,
         )
         return
-
-    logger.info(
-        "Automatically backfilled channel %s as %s",
-        item.channel_id,
-        incident.incident_number,
-    )
-    try:
-        _setup_channel_for_incident(
-            incident, item.channel_id, item.slack_user_id, item.client
-        )
     except Exception:
-        logger.exception(
-            "Failed to set up automatically backfilled channel %s", item.channel_id
-        )
-    try:
-        url = f"{settings.FIRETOWER_BASE_URL}/{incident.incident_number}"
-        _slack_service.post_message(
-            item.channel_id,
-            f":white_check_mark: Firetower recovered and recorded this incident: <{url}|{incident.incident_number}>.",
-        )
-    except Exception:
-        logger.exception(
-            "Failed to post automatic backfill confirmation for %s", item.channel_id
-        )
+        logger.exception("Automatic backfill failed for %s", channel_id)
+        return
 
-
-def run_backfill_worker(shutdown: Event) -> None:
-    while not shutdown.wait(BACKFILL_RETRY_SECONDS):
+    if created:
+        logger.info(
+            "Automatically backfilled channel %s as %s",
+            channel_id,
+            incident.incident_number,
+        )
         try:
-            retry_pending_backfills()
+            _setup_channel_for_incident(
+                incident, channel_id, slack_user_id, _slack_service.client
+            )
         except Exception:
-            logger.exception("Automatic backfill worker failed")
+            logger.exception(
+                "Failed to set up automatically backfilled channel %s", channel_id
+            )
+        try:
+            url = f"{settings.FIRETOWER_BASE_URL}/{incident.incident_number}"
+            _slack_service.post_message(
+                channel_id,
+                f":white_check_mark: Firetower recovered and recorded this incident: <{url}|{incident.incident_number}>.",
+            )
+        except Exception:
+            logger.exception(
+                "Failed to post automatic backfill confirmation for %s", channel_id
+            )
+    else:
+        logger.info(
+            "Channel %s already backfilled as %s", channel_id, incident.incident_number
+        )
+    schedule.delete()
 
 
 class BackfillError(Exception):

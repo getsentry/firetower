@@ -1,10 +1,14 @@
+import ast
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import OperationalError, connections
+from django.utils import timezone
+from django_q.tasks import Schedule
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.allocation import AllocatedIdentity, LinearUnavailable
@@ -19,26 +23,38 @@ from firetower.slack_app.bolt import handle_command
 from firetower.slack_app.handlers import backfill_incident
 from firetower.slack_app.handlers.backfill_incident import (
     _parse_channel_id_from_args,
-    enqueue_backfill,
     handle_backfill_command,
     handle_backfill_submission,
-    retry_pending_backfills,
-    run_backfill_worker,
+    retry_backfill,
+    schedule_backfill,
 )
 
 
-@pytest.fixture(autouse=True)
-def isolate_pending_backfills(monkeypatch):
-    monkeypatch.setattr(backfill_incident, "_pending", {})
+@pytest.mark.django_db
+def test_schedule_retries_every_thirty_seconds():
+    now = timezone.now()
+    form = {"title": "Incident", "is_private": True, "captain_slack_id": None}
+    assert schedule_backfill("C_TEST", "U_TEST", form)
+    assert schedule_backfill("C_TEST", "U_TEST", form)
+    schedule = Schedule.objects.get(name="automatic_backfill_C_TEST")
+    assert schedule.schedule_type == Schedule.CRON
+    assert schedule.repeats == -1
+    assert schedule.next_run.second in (0, 30)
+    assert now <= schedule.next_run <= now + timedelta(seconds=30)
+    assert ast.literal_eval(schedule.kwargs) == {
+        "channel_id": "C_TEST",
+        "slack_user_id": "U_TEST",
+        "form": form,
+    }
+    with patch("django_q.models.localtime", return_value=schedule.next_run):
+        assert schedule.calculate_next_run() == schedule.next_run + timedelta(
+            seconds=30
+        )
 
 
-def test_worker_retries_every_ten_seconds():
-    shutdown = MagicMock()
-    shutdown.wait.side_effect = [False, False, True]
-    with patch.object(backfill_incident, "retry_pending_backfills") as retry:
-        run_backfill_worker(shutdown)
-    assert retry.call_count == 2
-    assert [call.args for call in shutdown.wait.call_args_list] == [(10,), (10,), (10,)]
+def test_schedule_returns_false_when_db_unavailable():
+    with patch.object(Schedule.objects, "get_or_create", side_effect=OperationalError):
+        assert not schedule_backfill("C_TEST", "U_TEST", {})
 
 
 @pytest.mark.django_db
@@ -243,7 +259,6 @@ class TestBackfillSubmission:
         )
         IncidentCounter.objects.update_or_create(pk=1, defaults={"next_id": 2050})
 
-    @patch.object(backfill_incident, "close_old_connections")
     @patch.object(backfill_incident, "sync_incident_participants_from_slack")
     @patch.object(backfill_incident, "_slack_service")
     @patch.object(backfill_incident, "get_or_create_user_from_slack_id")
@@ -262,7 +277,6 @@ class TestBackfillSubmission:
         mock_get_user,
         mock_slack,
         mock_sync,
-        mock_close,
     ):
         mock_get_user.side_effect = [
             OperationalError,
@@ -283,8 +297,7 @@ class TestBackfillSubmission:
             "is_private": False,
         }
         mock_slack.join_channel.return_value = True
-        client = MagicMock()
-        enqueue_backfill(
+        assert schedule_backfill(
             "C_TEST",
             "U_TEST",
             {
@@ -297,15 +310,16 @@ class TestBackfillSubmission:
                 "affected_service_tag_values": ["__create__:New service"],
                 "status_channel_id": "C_STATUS",
             },
-            client,
         )
+        schedule = Schedule.objects.filter(name="automatic_backfill_C_TEST")
+        kwargs = ast.literal_eval(schedule.get().kwargs)
         for _ in range(2):
-            retry_pending_backfills()
+            retry_backfill(**kwargs)
             assert not Incident.objects.exists()
-            assert "C_TEST" in backfill_incident._pending
-            client.chat_postMessage.assert_not_called()
-        retry_pending_backfills()
-        retry_pending_backfills()
+            assert schedule.exists()
+            mock_slack.client.chat_postMessage.assert_not_called()
+        retry_backfill(**kwargs)
+        retry_backfill(**kwargs)
         incident = Incident.objects.get()
         assert incident.title == "Recovered incident"
         assert incident.severity == IncidentSeverity.P1
@@ -326,31 +340,28 @@ class TestBackfillSubmission:
             incident.external_links_dict["slack_status"]
             == "https://slack.com/archives/C_STATUS"
         )
-        assert not backfill_incident._pending
+        assert not schedule.exists()
         mock_hook.assert_not_called()
         mock_sync.assert_called_once()
         mock_slack.post_message.assert_called_once()
         assert "recorded this incident" in mock_slack.post_message.call_args.args[1]
 
-    @patch.object(backfill_incident, "close_old_connections")
     @patch.object(backfill_incident, "_setup_channel_for_incident")
     @patch.object(backfill_incident, "_slack_service")
-    def test_manual_backfill_wins_before_retry(
-        self, mock_slack, mock_setup, mock_close
-    ):
+    def test_manual_backfill_wins_before_retry(self, mock_slack, mock_setup):
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C_TEST"
         mock_slack.get_channel_info.return_value = {
             "name": "inc-fallback",
             "is_private": False,
         }
         client = MagicMock()
-        enqueue_backfill("C_TEST", "U_TEST", {}, client)
+        assert schedule_backfill("C_TEST", "U_TEST", {})
         handle_backfill_submission(
             MagicMock(), {"user": {"id": "U_TEST"}}, self._build_view(), client
         )
-        retry_pending_backfills()
+        retry_backfill("C_TEST", "U_TEST", {})
         assert Incident.objects.count() == 1
-        assert not backfill_incident._pending
+        assert not Schedule.objects.filter(name="automatic_backfill_C_TEST").exists()
         mock_setup.assert_called_once()
 
     def _build_view(self, channel_id="C_TEST", title="Test Backfill"):

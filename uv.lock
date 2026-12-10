@@ -568,6 +568,18 @@ wheels = [
 ]
 
 [[package]]
+name = "croniter"
+version = "7.0.0"
+source = { registry = "https://sfw.security.sentry.io/pypi/simple" }
+dependencies = [
+    { name = "python-dateutil" },
+]
+sdist = { url = "https://sfw.security.sentry.io/pypi/packages/54/17/3c60d4cf8c8768f8a116328f94ddb2f205e64d5afbb1bcb85f315bfbbf42/croniter-7.0.0.tar.gz", hash = "sha256:a0b2568303c774f6a4ea2d4ce2e72b1ee911029c7070d64a1befe05cdb107f5a", size = 191123, upload-time = "2026-11-09T06:52:40.106Z" }
+wheels = [
+    { url = "https://sfw.security.sentry.io/pypi/packages/4c/89/10f9987ebdef47dbe9db94e9c00dcbd91a6ff1aa46ad58bee5b50fa454c9/croniter-7.0.0-py3-none-any.whl", hash = "sha256:92090bce3cef195a037a46b78430c4cdd6250e90671d9d7dcd9e486147daaca4", size = 63225, upload-time = "2026-11-09T06:52:38.545Z" },
+]
+
+[[package]]
 name = "cryptography"
 version = "51.0.1"
 source = { registry = "https://sfw.security.sentry.io/pypi/simple" }
@@ -817,6 +829,11 @@ wheels = [
     { url = "https://sfw.security.sentry.io/pypi/packages/aa/77/5448ec49605848eae6d6812994e71a312c2535821cf93853e1756e0b26a8/django_q2-1.11.1-py3-none-any.whl", hash = "sha256:b7e7cc030811babc1824de6c5888faec9e84ecd21572401bfdf48770ea67805f", size = 129780, upload-time = "2026-08-26T02:47:42.108Z" },
 ]
 
+[package.optional-dependencies]
+croniter = [
+    { name = "croniter" },
+]
+
 [[package]]
 name = "django-stubs"
 version = "6.1.2"
@@ -987,7 +1004,7 @@ dependencies = [
     { name = "django-cors-headers" },
     { name = "django-fernet-encrypted-fields" },
     { name = "django-kubernetes" },
-    { name = "django-q2" },
+    { name = "django-q2", extra = ["croniter"] },
     { name = "djangorestframework" },
     { name = "google-auth" },
     { name = "notion-client" },
@@ -1034,7 +1051,7 @@ requires-dist = [
     { name = "django-cors-headers", specifier = ">=4.9.0" },
     { name = "django-fernet-encrypted-fields", specifier = ">=0.4.0" },
     { name = "django-kubernetes", specifier = ">=1.1.0" },
-    { name = "django-q2", specifier = ">=1.11.1" },
+    { name = "django-q2", extras = ["croniter"], specifier = ">=1.11.1" },
     { name = "djangorestframework", specifier = ">=3.18.3" },
     { name = "google-auth", specifier = ">=2.59.1" },
     { name = "notion-client", specifier = ">=3.1.0,<4.0.0" },
