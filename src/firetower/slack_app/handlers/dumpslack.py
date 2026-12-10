@@ -206,9 +206,6 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
         logger.exception("Failed to generate AI timeline for incident %s", incident.pk)
 
     if timeline:
-        # Adding the timeline to Notion, backfilling milestones, and pushing the
-        # outage annotation are independent: a Notion failure must not block the
-        # milestone backfill or the Sentry push.
         try:
             notion.add_timeline_to_page(page_id, timeline)
         except Exception:
