@@ -24,12 +24,10 @@ MOCK_CONFIG = {
 def _incident_with_impact(*impact_names: str) -> Incident:
     incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P0)
     for name in impact_names:
-        # The data-loss tag is seeded by a migration, so reuse it rather than
-        # recreating it; the case-insensitive unique constraint would reject a copy.
-        tag = Tag.objects.filter(
-            name__iexact=name, type=TagType.IMPACT_TYPE
-        ).first() or Tag.objects.create(
-            name=name, type=TagType.IMPACT_TYPE, approved=True
+        # The data-loss tag is seeded by a migration, so reuse it on exact match
+        # rather than recreating it; the case-insensitive constraint rejects a copy.
+        tag, _ = Tag.objects.get_or_create(
+            name=name, type=TagType.IMPACT_TYPE, defaults={"approved": True}
         )
         incident.impact_type_tags.add(tag)
     return incident
@@ -77,8 +75,11 @@ class TestCreateOutageAnnotationIfDataLoss:
         assert "US EAST" in kwargs["description"]
 
     def test_match_is_case_insensitive(self, settings):
-        settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("Data-Loss")
+        settings.SENTRY_ANNOTATIONS = {
+            **MOCK_CONFIG,
+            "DATA_LOSS_IMPACT_TAG": "DATA-LOSS",
+        }
+        incident = _incident_with_impact("data-loss")
 
         with patch(
             "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
