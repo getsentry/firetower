@@ -556,10 +556,10 @@ class TestTriggerSlackDump:
         completion_text = client.chat_postMessage.call_args_list[0][1]["text"]
         assert "notion.so/page-id" in completion_text
 
-    def test_creates_outage_annotation_after_milestone_backfill(self):
-        # Wiring proof: the postmortem dump is the production path. After genai
-        # produces a timeline and milestones are backfilled, the annotation step
-        # runs with the re-fetched incident.
+    def test_creates_outage_annotation_even_without_ai_timeline(self):
+        # Wiring proof: the annotation does not depend on the AI timeline. With
+        # GenAI off (no timeline, no backfill) the annotation still fires, relying
+        # on its own created_at/now fallback.
         client = MagicMock()
         mock_incident = MagicMock(is_private=False, pk=2000)
         mock_incident.captain = None
@@ -567,8 +567,6 @@ class TestTriggerSlackDump:
         mock_notion_link = MagicMock(url="")
         mock_notion = MagicMock()
         mock_notion.create_postmortem_page.return_value = mock_page
-        mock_genai = MagicMock()
-        mock_genai.generate_timeline.return_value = "## Timeline\n- event\n"
         with (
             patch(
                 "firetower.slack_app.handlers.dumpslack.NotionService.from_settings",
@@ -580,9 +578,8 @@ class TestTriggerSlackDump:
             ),
             patch(
                 "firetower.slack_app.handlers.dumpslack.GenAIService.from_settings",
-                return_value=mock_genai,
+                return_value=None,
             ),
-            patch("firetower.slack_app.handlers.dumpslack._backfill_milestones"),
             patch("firetower.slack_app.handlers.dumpslack.ExternalLink") as mock_el,
             patch("firetower.slack_app.handlers.dumpslack.transaction"),
             patch("firetower.slack_app.handlers.dumpslack.settings") as mock_settings,
@@ -668,6 +665,10 @@ class TestTriggerSlackDump:
             patch("firetower.slack_app.handlers.dumpslack.ExternalLink") as mock_el,
             patch("firetower.slack_app.handlers.dumpslack.transaction"),
             patch("firetower.slack_app.handlers.dumpslack.settings") as mock_settings,
+            patch("firetower.slack_app.handlers.dumpslack.Incident"),
+            patch(
+                "firetower.slack_app.handlers.dumpslack.create_outage_annotation_if_data_loss"
+            ),
             patch("firetower.slack_app.handlers.dumpslack.logger") as mock_logger,
         ):
             mock_settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
