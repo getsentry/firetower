@@ -30,6 +30,7 @@ from firetower.incidents.models import Incident, IncidentStatus, Tag, TagType
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.integrations.services import SlackService
 from firetower.integrations.services.slack import escape_slack_text
+from firetower.slack_app.handlers.backfill_incident import enqueue_backfill
 from firetower.slack_app.handlers.utils import (
     _DEFAULT_SEVERITY,
     CREATE_TAG_PREFIX,
@@ -112,8 +113,8 @@ def _create_fallback_channel(
         _slack_service.post_message(
             channel_id,
             f":warning: This channel was created in degraded mode ({channel_reason}). "
-            "The incident has NOT been recorded in Firetower. Once the issue is "
-            "resolved, run `/ft backfill` in this channel to record it. "
+            "The incident has NOT been recorded in Firetower yet. Firetower will retry "
+            "automatically; you can also run `/ft backfill` in this channel. "
             "Note: automated escalations (sentry-sudo) will not work for this "
             "incident — page Prod Eng directly if you need to escalate.",
         )
@@ -134,7 +135,7 @@ def _create_fallback_channel(
         alert_url=alert_url,
         force_status_channel=create_status_channel,
     )
-    decorate_incident_channel(ctx, _slack_service)
+    status_channel_id = decorate_incident_channel(ctx, _slack_service)
 
     # PD paging (after decoration, unlike normal path which pages early)
     try:
@@ -157,6 +158,13 @@ def _create_fallback_channel(
 
     ping_triage_bot(ctx, _slack_service)
 
+    enqueue_backfill(
+        channel_id,
+        slack_user_id,
+        {**form_data, "status_channel_id": status_channel_id},
+        client,
+    )
+
     # DM the user
     dm_reason = degraded_reason or "database issue"
     try:
@@ -165,8 +173,8 @@ def _create_fallback_channel(
             text=(
                 f"An incident channel has been created in degraded mode ({dm_reason}).\n"
                 f"Slack channel: <#{channel_id}>\n\n"
-                "The incident has NOT been recorded in Firetower. Once the issue is "
-                "resolved, run `/ft backfill` in the channel to record it. "
+                "The incident has NOT been recorded in Firetower yet. Firetower will retry "
+                "automatically; you can also run `/ft backfill` in the channel. "
                 "Automated escalations (sentry-sudo) will not work for this "
                 "incident — page Prod Eng directly if you need to escalate."
             ),
@@ -553,6 +561,14 @@ def _fallback_form_data(
 ) -> dict[str, Any]:
     """Build the degraded-mode channel form data from a submitted modal view."""
     form = parse_incident_form_values(view, resolve_tags=False)
+    selected_services = (
+        view.get("state", {})
+        .get("values", {})
+        .get("affected_service_block", {})
+        .get("affected_service_tags", {})
+        .get("selected_options")
+        or []
+    )
     return {
         "title": form["title"],
         "severity": form["severity"] or _DEFAULT_SEVERITY.value,
@@ -560,6 +576,9 @@ def _fallback_form_data(
         "impact_summary": form["impact_summary"],
         "captain_slack_id": form["captain_slack_id"],
         "affected_service_tags": form["affected_service_tags"],
+        "affected_service_tag_values": [
+            option["value"] for option in selected_services
+        ],
         "is_private": is_private,
         "skip_paging": skip_paging,
         "create_status_channel": create_status_channel,

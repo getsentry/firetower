@@ -930,6 +930,34 @@ class TestTagOptions:
 
 
 class TestFallbackChannel:
+    @pytest.fixture(autouse=True)
+    def mock_enqueue_backfill(self):
+        with patch(
+            "firetower.slack_app.handlers.new_incident.enqueue_backfill"
+        ) as enqueue:
+            yield enqueue
+
+    @patch(
+        "firetower.slack_app.handlers.new_incident.decorate_incident_channel",
+        return_value="C_STATUS",
+    )
+    @patch("firetower.slack_app.handlers.new_incident._slack_service")
+    def test_queues_backfill_for_existing_channel(
+        self, mock_slack, mock_decorate, mock_enqueue_backfill
+    ):
+        mock_slack.create_channel.return_value = "C_FALLBACK"
+        form = self._base_form_data()
+        client = MagicMock()
+
+        _create_fallback_channel(client, "U_REPORTER", form)
+
+        mock_enqueue_backfill.assert_called_once_with(
+            "C_FALLBACK",
+            "U_REPORTER",
+            {**form, "status_channel_id": "C_STATUS"},
+            client,
+        )
+
     def _base_form_data(self):
         return {
             "title": "DB is on fire",

@@ -14,6 +14,7 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 from slack_sdk.socket_mode.builtin.connection import Connection
 
 from firetower.slack_app.bolt import get_bolt_app
+from firetower.slack_app.handlers.backfill_incident import run_backfill_worker
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +126,9 @@ class Command(BaseCommand):
         _shutdown.clear()
         _start_health_server()
         threading.Thread(target=_watchdog, daemon=True).start()
+        threading.Thread(
+            target=run_backfill_worker, args=(_shutdown,), daemon=True
+        ).start()
         signal.signal(signal.SIGTERM, _handle_shutdown)
         signal.signal(signal.SIGINT, _handle_shutdown)
         app_token = settings.SLACK["APP_TOKEN"]

@@ -1,8 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import OperationalError, connections
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.allocation import AllocatedIdentity, LinearUnavailable
@@ -14,11 +16,46 @@ from firetower.incidents.models import (
     IncidentSeverity,
 )
 from firetower.slack_app.bolt import handle_command
+from firetower.slack_app.handlers import backfill_incident
 from firetower.slack_app.handlers.backfill_incident import (
     _parse_channel_id_from_args,
+    enqueue_backfill,
     handle_backfill_command,
     handle_backfill_submission,
+    retry_pending_backfills,
+    run_backfill_worker,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolate_pending_backfills(monkeypatch):
+    monkeypatch.setattr(backfill_incident, "_pending", {})
+
+
+def test_worker_retries_every_ten_seconds():
+    shutdown = MagicMock()
+    shutdown.wait.side_effect = [False, False, True]
+    with patch.object(backfill_incident, "retry_pending_backfills") as retry:
+        run_backfill_worker(shutdown)
+    assert retry.call_count == 2
+    assert [call.args for call in shutdown.wait.call_args_list] == [(10,), (10,), (10,)]
+
+
+@pytest.mark.django_db
+def test_channel_lock_prevents_concurrent_backfill():
+    def try_lock():
+        try:
+            with backfill_incident._lock_channel("C_TEST"):
+                return True
+        except backfill_incident.BackfillError:
+            return False
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with backfill_incident._lock_channel("C_TEST"):
+            assert not executor.submit(try_lock).result(timeout=5)
+        assert executor.submit(try_lock).result(timeout=5)
 
 
 class TestParseChannelIdFromArgs:
@@ -205,6 +242,116 @@ class TestBackfillSubmission:
             external_id="U_TEST",
         )
         IncidentCounter.objects.update_or_create(pk=1, defaults={"next_id": 2050})
+
+    @patch.object(backfill_incident, "close_old_connections")
+    @patch.object(backfill_incident, "sync_incident_participants_from_slack")
+    @patch.object(backfill_incident, "_slack_service")
+    @patch.object(backfill_incident, "get_or_create_user_from_slack_id")
+    @patch.object(backfill_incident, "adopt_on_create_enabled", return_value=True)
+    @patch.object(backfill_incident, "populate_linear_parent")
+    @patch("firetower.incidents.serializers.adopt_on_create_enabled", return_value=True)
+    @patch("firetower.incidents.serializers.allocate_incident_identity")
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_automatic_backfill_retries_and_recovers(
+        self,
+        mock_hook,
+        mock_allocate,
+        mock_adopt_serializer,
+        mock_populate,
+        mock_adopt,
+        mock_get_user,
+        mock_slack,
+        mock_sync,
+        mock_close,
+    ):
+        mock_get_user.side_effect = [
+            OperationalError,
+            self.user,
+            self.user,
+            self.user,
+            self.user,
+        ]
+        mock_allocate.side_effect = [
+            LinearUnavailable,
+            AllocatedIdentity(2050, "uuid-x", "https://linear.app/issue/x"),
+        ]
+        mock_slack.build_channel_url.side_effect = lambda channel: (
+            f"https://slack.com/archives/{channel}"
+        )
+        mock_slack.get_channel_info.return_value = {
+            "name": "inc-fallback",
+            "is_private": False,
+        }
+        mock_slack.join_channel.return_value = True
+        client = MagicMock()
+        enqueue_backfill(
+            "C_TEST",
+            "U_TEST",
+            {
+                "title": "Recovered incident",
+                "severity": "P1",
+                "description": "Original description",
+                "impact_summary": "Original impact",
+                "captain_slack_id": "U_TEST",
+                "is_private": True,
+                "affected_service_tag_values": ["__create__:New service"],
+                "status_channel_id": "C_STATUS",
+            },
+            client,
+        )
+        for _ in range(2):
+            retry_pending_backfills()
+            assert not Incident.objects.exists()
+            assert "C_TEST" in backfill_incident._pending
+            client.chat_postMessage.assert_not_called()
+        retry_pending_backfills()
+        retry_pending_backfills()
+        incident = Incident.objects.get()
+        assert incident.title == "Recovered incident"
+        assert incident.severity == IncidentSeverity.P1
+        assert incident.description == "Original description"
+        assert incident.impact_summary == "Original impact"
+        assert incident.is_private
+        assert incident.captain == self.user
+        assert incident.reporter == self.user
+        assert incident.affected_service_tags.get().name == "New service"
+        assert incident.linear_parent_issue_id == "uuid-x"
+        mock_populate.assert_called_once_with(
+            incident, "https://linear.app/issue/x", channel_id="C_TEST"
+        )
+        assert (
+            incident.external_links_dict["slack"] == "https://slack.com/archives/C_TEST"
+        )
+        assert (
+            incident.external_links_dict["slack_status"]
+            == "https://slack.com/archives/C_STATUS"
+        )
+        assert not backfill_incident._pending
+        mock_hook.assert_not_called()
+        mock_sync.assert_called_once()
+        mock_slack.post_message.assert_called_once()
+        assert "recorded this incident" in mock_slack.post_message.call_args.args[1]
+
+    @patch.object(backfill_incident, "close_old_connections")
+    @patch.object(backfill_incident, "_setup_channel_for_incident")
+    @patch.object(backfill_incident, "_slack_service")
+    def test_manual_backfill_wins_before_retry(
+        self, mock_slack, mock_setup, mock_close
+    ):
+        mock_slack.build_channel_url.return_value = "https://slack.com/archives/C_TEST"
+        mock_slack.get_channel_info.return_value = {
+            "name": "inc-fallback",
+            "is_private": False,
+        }
+        client = MagicMock()
+        enqueue_backfill("C_TEST", "U_TEST", {}, client)
+        handle_backfill_submission(
+            MagicMock(), {"user": {"id": "U_TEST"}}, self._build_view(), client
+        )
+        retry_pending_backfills()
+        assert Incident.objects.count() == 1
+        assert not backfill_incident._pending
+        mock_setup.assert_called_once()
 
     def _build_view(self, channel_id="C_TEST", title="Test Backfill"):
         return {
