@@ -74,16 +74,22 @@ class TestCreateOutageAnnotationIfDataLoss:
         assert kwargs["title"] == "Sentry Outage in US EAST"
         assert "US EAST" in kwargs["description"]
 
-    def test_skips_when_milestones_missing(self, settings):
+    def test_falls_back_when_milestones_missing(self, settings):
+        # Milestones may be absent (LLM not run, or human left them blank). Fall
+        # back to created_at/now rather than dropping the annotation.
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
         incident = _data_loss_incident()
+        incident.time_started = None
         incident.time_mitigated = None
         incident.save()
 
         with patch(_CREATE) as mock_create:
             create_outage_annotation_if_data_loss(incident)
 
-        mock_create.assert_not_called()
+        mock_create.assert_called_once()
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["start_timestamp"] == incident.created_at
+        assert kwargs["end_timestamp"] > kwargs["start_timestamp"]
 
     def test_match_is_case_insensitive(self, settings):
         settings.SENTRY_ANNOTATIONS = {
