@@ -142,7 +142,7 @@ class SentryAnnotationsConfig:
     org_slug: str
     base_url: str
     api_token: str = ""  # secret: SENTRY_ANNOTATIONS_API_TOKEN
-    data_loss_impact_tag: str = "Data Loss"
+    data_loss_impact_tag: str = "data-loss"
 
 
 @deserialize

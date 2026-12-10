@@ -332,6 +332,7 @@ STATUSPAGE: StatuspageSettings | None = (
     else None
 )
 
+
 class SentryAnnotationsSettings(TypedDict):
     ORG_SLUG: str
     BASE_URL: str

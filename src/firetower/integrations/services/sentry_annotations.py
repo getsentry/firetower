@@ -35,7 +35,9 @@ class SentryAnnotationsService:
         self.configured = bool(self.org_slug and self.base_url and self.api_token)
 
         if not self.configured:
-            logger.warning("SentryAnnotationsService missing org slug, base URL, or token")
+            logger.warning(
+                "SentryAnnotationsService missing org slug, base URL, or token"
+            )
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -58,7 +60,9 @@ class SentryAnnotationsService:
         or None when not configured. Raises on an API error so the caller can log it.
         """
         if not self.configured:
-            logger.warning("SentryAnnotationsService not configured; skipping annotation")
+            logger.warning(
+                "SentryAnnotationsService not configured; skipping annotation"
+            )
             return None
 
         payload: dict = {

@@ -149,4 +149,4 @@ org_slug = "sentry"
 base_url = "https://sentry.io"
 api_token = ""  # Overridable via SENTRY_ANNOTATIONS_API_TOKEN
 # Impact-type tag that marks an incident as data loss.
-data_loss_impact_tag = "Data Loss"
+data_loss_impact_tag = "data-loss"

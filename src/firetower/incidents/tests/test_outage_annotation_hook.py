@@ -17,14 +17,20 @@ MOCK_CONFIG = {
     "ORG_SLUG": "sentry",
     "BASE_URL": "https://sentry.io",
     "API_TOKEN": "sntrys_test",
-    "DATA_LOSS_IMPACT_TAG": "Data Loss",
+    "DATA_LOSS_IMPACT_TAG": "data-loss",
 }
 
 
 def _incident_with_impact(*impact_names: str) -> Incident:
     incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P0)
     for name in impact_names:
-        tag = Tag.objects.create(name=name, type=TagType.IMPACT_TYPE, approved=True)
+        # The data-loss tag is seeded by a migration, so reuse it rather than
+        # recreating it; the case-insensitive unique constraint would reject a copy.
+        tag = Tag.objects.filter(
+            name__iexact=name, type=TagType.IMPACT_TYPE
+        ).first() or Tag.objects.create(
+            name=name, type=TagType.IMPACT_TYPE, approved=True
+        )
         incident.impact_type_tags.add(tag)
     return incident
 
@@ -33,7 +39,7 @@ def _incident_with_impact(*impact_names: str) -> Incident:
 class TestCreateOutageAnnotationIfDataLoss:
     def test_fires_when_data_loss_tagged(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("Data Loss")
+        incident = _incident_with_impact("data-loss")
 
         with patch(
             "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
@@ -47,7 +53,7 @@ class TestCreateOutageAnnotationIfDataLoss:
 
     def test_includes_region_and_statuspage_id(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("Data Loss")
+        incident = _incident_with_impact("data-loss")
         region = Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
         incident.affected_region_tags.add(region)
         ExternalLink.objects.create(
@@ -72,7 +78,7 @@ class TestCreateOutageAnnotationIfDataLoss:
 
     def test_match_is_case_insensitive(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("data loss")
+        incident = _incident_with_impact("Data-Loss")
 
         with patch(
             "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
@@ -94,7 +100,7 @@ class TestCreateOutageAnnotationIfDataLoss:
 
     def test_skips_private_incident(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("Data Loss")
+        incident = _incident_with_impact("data-loss")
         incident.is_private = True
         incident.save()
 
@@ -107,7 +113,7 @@ class TestCreateOutageAnnotationIfDataLoss:
 
     def test_orders_window_when_milestones_equal(self, settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
-        incident = _incident_with_impact("Data Loss")
+        incident = _incident_with_impact("data-loss")
         now = timezone.now()
         incident.time_started = now
         incident.time_mitigated = now
@@ -124,7 +130,7 @@ class TestCreateOutageAnnotationIfDataLoss:
 
     def test_skips_when_unconfigured(self, settings):
         settings.SENTRY_ANNOTATIONS = None
-        incident = _incident_with_impact("Data Loss")
+        incident = _incident_with_impact("data-loss")
 
         with patch(
             "firetower.incidents.hooks.SentryAnnotationsService.create_outage_annotation"
