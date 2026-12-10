@@ -195,33 +195,21 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
                 )
         return
 
-    timeline = None
     try:
         genai = GenAIService.from_settings()
         if genai:
             timeline = genai.generate_timeline(
                 messages, incident_summary=incident.title
             )
+            if timeline:
+                notion.add_timeline_to_page(page_id, timeline)
+                _backfill_milestones(incident, timeline)
     except Exception:
-        logger.exception("Failed to generate AI timeline for incident %s", incident.pk)
+        logger.exception("Failed to add AI timeline to Notion page %s", page_id)
 
-    if timeline:
-        try:
-            notion.add_timeline_to_page(page_id, timeline)
-        except Exception:
-            logger.exception("Failed to add AI timeline to Notion page %s", page_id)
-
-        try:
-            _backfill_milestones(incident, timeline)
-        except Exception:
-            logger.exception(
-                "Failed to backfill milestones for incident %s", incident.pk
-            )
-
-    # Record a data-loss outage annotation on Sentry charts. This does not depend
-    # on the AI timeline: the helper reads the incident's milestones and falls back
-    # to created_at/now when they are missing, so it runs even when GenAI is off or
-    # produced nothing. Re-read so any just-written milestones are fresh.
+    # Independent of the AI timeline: the annotation reads the incident's milestones
+    # and falls back to created_at/now when they are missing, so it still runs when
+    # GenAI is off or produced nothing. Re-read so any backfilled milestones are fresh.
     try:
         create_outage_annotation_if_data_loss(Incident.objects.get(pk=incident.pk))
     except Exception:
