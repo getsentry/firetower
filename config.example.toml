@@ -17,6 +17,7 @@
 #      use the salt_keys list in this config file, which takes precedence.)
 #   [slack] bot_token                                  -> SLACK_BOT_TOKEN
 #   [slack] app_token                                  -> SLACK_APP_TOKEN
+#   [slack] admin_token                                -> SLACK_ADMIN_TOKEN
 #   [linear] client_secret                             -> LINEAR_CLIENT_SECRET
 #   [pagerduty] api_token                              -> PAGERDUTY_API_TOKEN
 #   [pagerduty.escalation_policies.<NAME>] integration_key
@@ -59,6 +60,12 @@ team_id = "<slack-team-id>"
 participant_sync_throttle_seconds = 300
 recent_incident_window_minutes = 10
 app_token = ""  # Overridable via SLACK_APP_TOKEN
+# Org-installed Slack user token with admin.roles:write. Required when
+# channel_managers is non-empty (Enterprise Grid only).
+admin_token = ""  # Overridable via SLACK_ADMIN_TOKEN
+# Slack user IDs invited to and made channel managers of every new public
+# incident channel and its status channel.
+channel_managers = []
 incident_feed_channel_id = ""
 incident_guide_message = "This is the message posted whenever a new incident slack channel is created."
 slash_command = "/inc"

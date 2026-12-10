@@ -2497,6 +2497,61 @@ class TestInviteOncallUsers:
         message = mock_slack.post_message.call_args[0][1]
         assert "(paged)" not in message
 
+    @patch("firetower.incidents.hooks._create_status_channel_for_context")
+    @patch("firetower.incidents.hooks._invite_oncall_to_channel")
+    @patch("firetower.incidents.hooks._page_if_needed")
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_invites_and_adds_channel_managers(
+        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+    ):
+        settings.SLACK = {
+            **settings.SLACK,
+            "AUTO_INVITE": {"*": ["U_SRE1"]},
+            "CHANNEL_MANAGERS": ["U_MGR1", "U_SRE1"],
+        }
+        mock_slack.create_channel.return_value = "C99999"
+        mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
+
+        incident = Incident.objects.create(
+            title="Test Incident",
+            severity=IncidentSeverity.P1,
+        )
+
+        on_incident_created(incident)
+
+        mock_slack.invite_to_channel.assert_called_once_with(
+            "C99999", ["U_SRE1", "U_MGR1"]
+        )
+        mock_slack.add_channel_managers.assert_called_once_with(
+            "C99999", ["U_MGR1", "U_SRE1"]
+        )
+
+    @patch("firetower.incidents.hooks._create_status_channel_for_context")
+    @patch("firetower.incidents.hooks._invite_oncall_to_channel")
+    @patch("firetower.incidents.hooks._page_if_needed")
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_private_incident_skips_channel_managers(
+        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+    ):
+        settings.SLACK = {
+            **settings.SLACK,
+            "AUTO_INVITE": {},
+            "CHANNEL_MANAGERS": ["U_MGR1"],
+        }
+        mock_slack.create_channel.return_value = "C99999"
+        mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
+
+        incident = Incident.objects.create(
+            title="Private Incident",
+            severity=IncidentSeverity.P1,
+            is_private=True,
+        )
+
+        on_incident_created(incident)
+
+        mock_slack.invite_to_channel.assert_not_called()
+        mock_slack.add_channel_managers.assert_not_called()
+
 
 @pytest.mark.django_db
 class TestCreateStatusChannel:
@@ -2617,6 +2672,41 @@ class TestCreateStatusChannel:
         mock_slack.invite_to_channel.assert_called_once_with(
             "C_STATUS", ["U_SRE1", "U_SNUBA"]
         )
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_invites_and_adds_channel_managers(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {}, "CHANNEL_MANAGERS": ["U_MGR1"]}
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        incident = Incident.objects.create(
+            title="Public outage",
+            severity=IncidentSeverity.P0,
+        )
+
+        _create_status_channel(incident, "C_MAIN")
+
+        mock_slack.invite_to_channel.assert_called_once_with("C_STATUS", ["U_MGR1"])
+        mock_slack.add_channel_managers.assert_called_once_with("C_STATUS", ["U_MGR1"])
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_private_incident_skips_channel_managers(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {}, "CHANNEL_MANAGERS": ["U_MGR1"]}
+        mock_slack.create_channel.return_value = "C_STATUS"
+        mock_slack.build_channel_url.return_value = (
+            "https://slack.com/archives/C_STATUS"
+        )
+        incident = Incident.objects.create(
+            title="Sensitive",
+            severity=IncidentSeverity.P0,
+            is_private=True,
+        )
+
+        _create_status_channel(incident, "C_MAIN", force=True)
+
+        mock_slack.invite_to_channel.assert_not_called()
+        mock_slack.add_channel_managers.assert_not_called()
 
 
 @pytest.mark.django_db

@@ -402,6 +402,46 @@ class TestSlackService:
         )
         assert service.invite_to_channel("C12345", ["U111"]) is False
 
+    def _make_admin_service(self):
+        mock_slack_config = {
+            "BOT_TOKEN": "xoxb-test-token",
+            "TEAM_ID": "sentry",
+            "ADMIN_TOKEN": "xoxp-admin-token",
+        }
+        with patch.object(settings, "SLACK", mock_slack_config):
+            with patch("firetower.integrations.services.slack.WebClient") as MockClient:
+                mock_client = MagicMock()
+                MockClient.return_value = mock_client
+                service = SlackService()
+        return service, mock_client
+
+    def test_add_channel_managers_batches_by_ten(self):
+        service, mock_client = self._make_admin_service()
+        user_ids = [f"U{i:03d}" for i in range(12)]
+
+        assert service.add_channel_managers("C12345", user_ids) is True
+
+        assert mock_client.admin_roles_addAssignments.call_count == 2
+        first, second = mock_client.admin_roles_addAssignments.call_args_list
+        assert first.kwargs == {
+            "role_id": "Rl0A",
+            "entity_ids": ["C12345"],
+            "user_ids": user_ids[:10],
+        }
+        assert second.kwargs["user_ids"] == user_ids[10:]
+
+    def test_add_channel_managers_no_admin_client(self):
+        service, mock_client = self._make_service()
+        assert service.admin_client is None
+        assert service.add_channel_managers("C12345", ["U111"]) is False
+
+    def test_add_channel_managers_api_error(self):
+        service, mock_client = self._make_admin_service()
+        mock_client.admin_roles_addAssignments.side_effect = SlackApiError(
+            "error", MagicMock()
+        )
+        assert service.add_channel_managers("C12345", ["U111"]) is False
+
     def test_post_message_success(self):
         service, mock_client = self._make_service()
         mock_client.chat_postMessage.return_value = {"ts": "1111.2222"}

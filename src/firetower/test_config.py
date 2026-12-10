@@ -14,6 +14,7 @@ _SECRET_ENV_VARS = (
     "DJANGO_PG_PASS",
     "SLACK_BOT_TOKEN",
     "SLACK_APP_TOKEN",
+    "SLACK_ADMIN_TOKEN",
     "LINEAR_CLIENT_SECRET",
     "PAGERDUTY_API_TOKEN",
     "PAGERDUTY_ESCALATION_KEY_IMOC",
@@ -73,6 +74,26 @@ def test_auto_invite_from_toml() -> None:
         '[auto_invite]\n"*" = ["U_SRE1"]\nsnuba = ["U_SNUBA"]\n',
     )
     assert slack.auto_invite == {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}
+
+
+def test_channel_managers_require_admin_token() -> None:
+    data = _minimal_config()
+    data["slack"]["channel_managers"] = ["U_MGR1"]
+    with pytest.raises(ConfigError, match="SLACK_ADMIN_TOKEN"):
+        ConfigFile.from_dict(data)
+
+
+def test_channel_managers_admin_token_from_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SLACK_ADMIN_TOKEN", "env-admin")
+    data = _minimal_config()
+    data["slack"]["channel_managers"] = ["U_MGR1"]
+
+    config = ConfigFile.from_dict(data)
+
+    assert config.slack.channel_managers == ["U_MGR1"]
+    assert config.slack.admin_token == "env-admin"
 
 
 def test_secrets_from_file_load_cleanly() -> None:

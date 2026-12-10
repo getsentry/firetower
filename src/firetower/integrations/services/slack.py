@@ -16,6 +16,9 @@ from slack_sdk.errors import SlackApiError
 
 logger = logging.getLogger(__name__)
 
+CHANNEL_MANAGER_ROLE_ID = "Rl0A"
+ROLE_ASSIGNMENT_MAX_USERS = 10
+
 
 class SlackReadError(Exception):
     """Raised when a Slack read fails and the caller asked to know about it."""
@@ -88,6 +91,9 @@ class SlackService:
 
         if self.client is None:
             logger.warning("Slack client not initialized - missing bot token")
+
+        admin_token = slack_config.get("ADMIN_TOKEN")
+        self.admin_client = WebClient(token=admin_token) if admin_token else None
 
     def get_user_profile_by_email(
         self, email: str, *, rate_limit_retry: SlackRateLimitRetry | None = None
@@ -347,6 +353,31 @@ class SlackService:
                     extra={"channel_id": channel_id},
                 )
             return False
+
+    def add_channel_managers(self, channel_id: str, user_ids: list[str]) -> bool:
+        """Assign the Channel Manager role on a channel via the Slack admin API."""
+        if not self.admin_client:
+            logger.warning(
+                "Cannot add channel managers - Slack admin client not initialized"
+            )
+            return False
+
+        logger.info(f"Adding {len(user_ids)} channel managers to channel {channel_id}")
+        success = True
+        for i in range(0, len(user_ids), ROLE_ASSIGNMENT_MAX_USERS):
+            try:
+                self.admin_client.admin_roles_addAssignments(
+                    role_id=CHANNEL_MANAGER_ROLE_ID,
+                    entity_ids=[channel_id],
+                    user_ids=user_ids[i : i + ROLE_ASSIGNMENT_MAX_USERS],
+                )
+            except SlackApiError as e:
+                logger.error(
+                    f"Error adding channel managers: {e}",
+                    extra={"channel_id": channel_id},
+                )
+                success = False
+        return success
 
     def join_channel(self, channel_id: str) -> bool:
         if not self.client:

@@ -609,8 +609,10 @@ def _create_status_channel_for_context(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in users_to_invite:
         users_to_invite.append(ctx.reporter_slack_id)
 
+    manager_ids: list[str] = []
     if not ctx.is_private:
-        for uid in get_auto_invite_ids(ctx.affected_services):
+        manager_ids = settings.SLACK.get("CHANNEL_MANAGERS", [])
+        for uid in [*get_auto_invite_ids(ctx.affected_services), *manager_ids]:
             if uid not in users_to_invite:
                 users_to_invite.append(uid)
 
@@ -620,6 +622,14 @@ def _create_status_channel_for_context(
         except Exception:
             logger.exception(
                 f"Failed to invite users to status channel {status_channel_name}"
+            )
+
+    if manager_ids:
+        try:
+            slack_service.add_channel_managers(status_channel_id, manager_ids)
+        except Exception:
+            logger.exception(
+                f"Failed to add channel managers to status channel {status_channel_name}"
             )
 
     try:
@@ -1025,8 +1035,10 @@ def decorate_incident_channel(
         ids_to_invite.append(ctx.captain_slack_id)
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in ids_to_invite:
         ids_to_invite.append(ctx.reporter_slack_id)
+    manager_ids: list[str] = []
     if not ctx.is_private:
-        for uid in get_auto_invite_ids(ctx.affected_services):
+        manager_ids = settings.SLACK.get("CHANNEL_MANAGERS", [])
+        for uid in [*get_auto_invite_ids(ctx.affected_services), *manager_ids]:
             if uid not in ids_to_invite:
                 ids_to_invite.append(uid)
     if ids_to_invite:
@@ -1034,6 +1046,11 @@ def decorate_incident_channel(
             slack_service.invite_to_channel(ctx.channel_id, ids_to_invite)
         except Exception:
             logger.exception(f"Failed to invite users to {ctx.channel_name}")
+    if manager_ids:
+        try:
+            slack_service.add_channel_managers(ctx.channel_id, manager_ids)
+        except Exception:
+            logger.exception(f"Failed to add channel managers to {ctx.channel_name}")
 
     try:
         _invite_oncall_to_channel(

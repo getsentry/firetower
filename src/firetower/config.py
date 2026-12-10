@@ -67,8 +67,11 @@ class SlackConfig:
     participant_sync_throttle_seconds: int
     bot_token: str = ""  # secret: SLACK_BOT_TOKEN
     app_token: str = ""  # secret: SLACK_APP_TOKEN
+    # Org-installed user token with admin.roles:write, used to assign channel managers.
+    admin_token: str = ""  # secret: SLACK_ADMIN_TOKEN
     incident_feed_channel_id: str = ""
     auto_invite: dict[str, list[str]] = field(default_factory=dict)
+    channel_managers: list[str] = field(default_factory=list)
     # Removed in favor of auto_invite["*"]; kept only so a stale config fails loudly.
     always_invited_ids: list[str] = field(default_factory=list)
     incident_guide_message: str = ""
@@ -230,6 +233,7 @@ class ConfigFile:
             (self.postgres, "password", "DJANGO_PG_PASS"),
             (self.slack, "bot_token", "SLACK_BOT_TOKEN"),
             (self.slack, "app_token", "SLACK_APP_TOKEN"),
+            (self.slack, "admin_token", "SLACK_ADMIN_TOKEN"),
             (self.linear, "client_secret", "LINEAR_CLIENT_SECRET"),
             (self.pagerduty, "api_token", "PAGERDUTY_API_TOKEN"),
             (self.statuspage, "api_key", "STATUSPAGE_API_KEY"),
@@ -281,6 +285,12 @@ class ConfigFile:
             (
                 "slack.app_token (env: SLACK_APP_TOKEN)",
                 self.slack is None or bool(self.slack.app_token),
+            ),
+            (
+                "slack.admin_token (env: SLACK_ADMIN_TOKEN)",
+                self.slack is None
+                or not self.slack.channel_managers
+                or bool(self.slack.admin_token),
             ),
             (
                 "pagerduty.api_token (env: PAGERDUTY_API_TOKEN)",
