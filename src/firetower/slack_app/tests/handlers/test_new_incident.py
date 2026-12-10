@@ -115,6 +115,15 @@ def _initial_values(modal: dict) -> set[str]:
 
 
 class TestBuildNewIncidentModal:
+    @pytest.mark.parametrize("project_key,enabled", [("TESTINC", True), ("INC", False)])
+    def test_force_degraded_option_only_in_test(self, settings, project_key, enabled):
+        settings.PROJECT_KEY = project_key
+        modal = _build_new_incident_modal(
+            severity="P3", selected_options={"force_degraded"}
+        )
+        assert ("force_degraded" in _option_values(modal)) == enabled
+        assert ("force_degraded" in _initial_values(modal)) == enabled
+
     def test_skip_paging_option_present_for_p0(self):
         modal = _build_new_incident_modal(severity="P0")
         assert "skip_paging" in _option_values(modal)
@@ -783,6 +792,47 @@ class TestNewIncidentSubmission:
             == "Linear was unreachable"
         )
 
+    @pytest.mark.parametrize("project_key,enabled", [("TESTINC", True), ("INC", False)])
+    @patch("firetower.slack_app.handlers.new_incident._create_fallback_channel")
+    @patch(
+        "firetower.slack_app.handlers.new_incident._create_incident_via_db",
+        return_value=None,
+    )
+    def test_force_degraded_submission_only_in_test(
+        self, mock_create_db, mock_fallback, settings, project_key, enabled
+    ):
+        settings.PROJECT_KEY = project_key
+        ack = MagicMock()
+        client = MagicMock()
+        view = {
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Test recovery"}},
+                    "severity_block": {
+                        "severity": {"selected_option": {"value": "P3"}}
+                    },
+                    "options_block": {
+                        "incident_options": {
+                            "selected_options": [{"value": "force_degraded"}]
+                        }
+                    },
+                }
+            },
+        }
+        handle_new_incident_submission(ack, {"user": {"id": "U_TEST"}}, view, client)
+        ack.assert_called_once_with()
+        if enabled:
+            mock_create_db.assert_not_called()
+            mock_fallback.assert_called_once()
+            assert mock_fallback.call_args.args[2]["title"] == "Test recovery"
+            assert (
+                mock_fallback.call_args.kwargs["degraded_reason"]
+                == "forced for testing"
+            )
+        else:
+            mock_fallback.assert_not_called()
+            mock_create_db.assert_called_once()
+
     @pytest.mark.usefixtures("_enable_hooks")
     @patch("firetower.slack_app.handlers.new_incident._create_fallback_channel")
     @patch(
@@ -930,6 +980,49 @@ class TestTagOptions:
 
 
 class TestFallbackChannel:
+    @pytest.fixture(autouse=True)
+    def mock_schedule_backfill(self):
+        with patch(
+            "firetower.slack_app.handlers.new_incident.schedule_backfill",
+            return_value=True,
+        ) as schedule:
+            yield schedule
+
+    @patch(
+        "firetower.slack_app.handlers.new_incident.decorate_incident_channel",
+        return_value="C_STATUS",
+    )
+    @patch("firetower.slack_app.handlers.new_incident._slack_service")
+    def test_schedules_backfill_for_existing_channel(
+        self, mock_slack, mock_decorate, mock_schedule_backfill
+    ):
+        mock_slack.create_channel.return_value = "C_FALLBACK"
+        form = self._base_form_data()
+        client = MagicMock()
+
+        _create_fallback_channel(client, "U_REPORTER", form)
+
+        mock_schedule_backfill.assert_called_once_with(
+            "C_FALLBACK",
+            "U_REPORTER",
+            {**form, "status_channel_id": "C_STATUS"},
+        )
+        assert "retry automatically" in client.chat_postMessage.call_args.kwargs["text"]
+
+    @patch("firetower.slack_app.handlers.new_incident._slack_service")
+    def test_scheduling_failure_prompts_manual_backfill(
+        self, mock_slack, mock_schedule_backfill
+    ):
+        mock_slack.create_channel.return_value = "C_FALLBACK"
+        mock_schedule_backfill.return_value = False
+        client = MagicMock()
+        _create_fallback_channel(client, "U_REPORTER", self._base_form_data())
+        assert (
+            "Automatic backfill is unavailable"
+            in client.chat_postMessage.call_args.kwargs["text"]
+        )
+        assert "/ft backfill" in client.chat_postMessage.call_args.kwargs["text"]
+
     def _base_form_data(self):
         return {
             "title": "DB is on fire",
