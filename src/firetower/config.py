@@ -68,6 +68,8 @@ class SlackConfig:
     bot_token: str = ""  # secret: SLACK_BOT_TOKEN
     app_token: str = ""  # secret: SLACK_APP_TOKEN
     incident_feed_channel_id: str = ""
+    auto_invite: dict[str, list[str]] = field(default_factory=dict)
+    # Removed in favor of auto_invite["*"]; kept only so a stale config fails loudly.
     always_invited_ids: list[str] = field(default_factory=list)
     incident_guide_message: str = ""
     slash_command: str = "/inc"
@@ -195,6 +197,7 @@ class ConfigFile:
             data: ConfigFile = from_toml(ConfigFile, f.read())
         data._apply_env_overrides()
         data._validate_required_secrets()
+        data._validate_removed_keys()
         return data
 
     @classmethod
@@ -211,6 +214,7 @@ class ConfigFile:
         config = from_dict(ConfigFile, data)
         config._apply_env_overrides()
         config._validate_required_secrets()
+        config._validate_removed_keys()
         return config
 
     def _apply_env_overrides(self) -> None:
@@ -314,6 +318,13 @@ class ConfigFile:
                 + ", ".join(missing)
             )
 
+    def _validate_removed_keys(self) -> None:
+        """Fail fast when a config still sets a key that was removed."""
+        if self.slack.always_invited_ids:
+            raise ConfigError(
+                'slack.always_invited_ids was removed: move its IDs to slack.auto_invite["*"]'
+            )
+
 
 class DummyConfigFile(ConfigFile):
     """
@@ -334,7 +345,7 @@ class DummyConfigFile(ConfigFile):
             participant_sync_throttle_seconds=0,
             app_token="",
             incident_feed_channel_id="",
-            always_invited_ids=[],
+            auto_invite={},
             incident_guide_message="",
         )
         self.auth = AuthConfig(

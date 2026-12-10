@@ -186,4 +186,37 @@ describe('OverflowMenu', () => {
 
     consoleErrorSpy.mockRestore();
   });
+
+  it('hides "Create status channel" without a handler', async () => {
+    const user = userEvent.setup();
+
+    render(<OverflowMenu isPrivate={false} onToggleVisibility={async () => {}} />);
+
+    await user.click(screen.getByRole('button', {name: 'More actions'}));
+
+    expect(
+      screen.queryByRole('menuitem', {name: 'Create status channel'})
+    ).not.toBeInTheDocument();
+  });
+
+  it('calls onCreateStatusChannel when "Create status channel" is clicked', async () => {
+    const user = userEvent.setup();
+    const onCreateStatusChannel = vi.fn(async () => {});
+
+    render(
+      <OverflowMenu
+        isPrivate={true}
+        onToggleVisibility={async () => {}}
+        onCreateStatusChannel={onCreateStatusChannel}
+      />
+    );
+
+    await user.click(screen.getByRole('button', {name: 'More actions'}));
+    await user.click(screen.getByRole('menuitem', {name: 'Create status channel'}));
+
+    expect(onCreateStatusChannel).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    });
+  });
 });

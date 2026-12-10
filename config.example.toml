@@ -60,7 +60,6 @@ participant_sync_throttle_seconds = 300
 recent_incident_window_minutes = 10
 app_token = ""  # Overridable via SLACK_APP_TOKEN
 incident_feed_channel_id = ""
-always_invited_ids = []
 incident_guide_message = "This is the message posted whenever a new incident slack channel is created."
 slash_command = "/inc"
 triage_bot_user_id = ""
@@ -68,6 +67,12 @@ triage_bot_prompt = "We've been alerted by {alert_url}, run incident triage for 
 # Nudge in the channel of an Active/Mitigated incident whose status and
 # channel have both gone quiet (hourly, on the captain's weekdays).
 stale_incident_nudges_enabled = false
+
+# Slack user IDs invited to a new public incident's channels, keyed by affected
+# service tag name (case-insensitive). "*" matches every incident.
+[slack.auto_invite]
+"*" = []
+# snuba = ["<slack-user-id>"]
 
 [auth]
 iap_enabled = false

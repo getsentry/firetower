@@ -233,6 +233,7 @@ class Incident(models.Model):
     time_mitigated = models.DateTimeField(null=True, blank=True)
     time_recovered = models.DateTimeField(null=True, blank=True)
     last_nudge_at = models.DateTimeField(null=True, blank=True)
+    nudges_snoozed_until = models.DateTimeField(null=True, blank=True)
 
     # Relationships
     captain = models.ForeignKey(

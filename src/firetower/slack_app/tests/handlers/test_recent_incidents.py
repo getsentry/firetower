@@ -474,7 +474,10 @@ class TestRecentIncidentConfirmation:
         options = next(
             b for b in updated["blocks"] if b.get("block_id") == "options_block"
         )
-        assert {o["value"] for o in options["element"]["options"]} == {"private"}
+        assert {o["value"] for o in options["element"]["options"]} == {
+            "private",
+            "create_status_channel",
+        }
         assert {o["value"] for o in options["element"]["initial_options"]} == {
             "private"
         }

@@ -13,6 +13,7 @@ const ParticipantSchema = z.object({
 
 const ExternalLinksSchema = z.object({
   slack: z.string().optional(),
+  slack_status: z.string().optional(),
   jira: z.string().optional(),
   datadog: z.string().optional(),
   pagerduty: z.string().optional(),

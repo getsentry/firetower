@@ -21,6 +21,8 @@ from .allocation import (
 from .hooks import (
     on_incident_created,
     on_incident_updated,
+    on_status_channel_linked,
+    on_status_channel_requested,
 )
 from .models import (
     USER_ADDABLE_TAG_TYPES,
@@ -370,7 +372,11 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
     Required fields: title, severity, captain, reporter
     Optional fields: description, impact_summary, status, is_private (default: False),
                      external_links, affected_service_tags, affected_region_tags,
-                     root_cause_tags, impact_type_tags
+                     root_cause_tags, impact_type_tags, create_status_channel
+
+    create_status_channel: Write-only. When true, create a status channel even if
+    the incident is private or not P0/P1. On update, does nothing if one already
+    exists.
 
     captain/reporter: Email address of the user
     external_links format: {"slack": "url", "linear": "url", ...}
@@ -410,6 +416,9 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         source="affected_region_tag_names",
         required=False,
     )
+    create_status_channel = serializers.BooleanField(
+        required=False, default=False, write_only=True
+    )
 
     class Meta:
         model = Incident
@@ -435,6 +444,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
             "time_mitigated",
             "time_recovered",
             "total_downtime",
+            "create_status_channel",
         ]
         extra_kwargs = {
             "is_private": {"required": False},
@@ -544,6 +554,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         )
         root_cause_tag_names = validated_data.pop("root_cause_tag_names", None)
         impact_type_tag_names = validated_data.pop("impact_type_tag_names", None)
+        create_status_channel = validated_data.pop("create_status_channel", False)
 
         identity: AllocatedIdentity | None = None
         if adopt_on_create_enabled():
@@ -609,6 +620,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                 incident,
                 skip_paging=self.context.get("skip_paging", False),
                 alert_url=self.context.get("alert_url", ""),
+                create_status_channel=create_status_channel,
             )
 
         return incident
@@ -624,6 +636,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         )
         root_cause_tag_names = validated_data.pop("root_cause_tag_names", None)
         impact_type_tag_names = validated_data.pop("impact_type_tag_names", None)
+        create_status_channel = validated_data.pop("create_status_channel", False)
         actor = self._get_actor()
 
         with transaction.atomic():
@@ -637,6 +650,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
             instance = super().update(instance, validated_data)
 
+            status_channel_linked = False
             if external_links_data is not None:
                 for link_type, url in external_links_data.items():
                     link_type_upper = link_type.upper()
@@ -645,6 +659,10 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                             incident=instance, type=link_type_upper
                         ).delete()
                     else:
+                        if link_type_upper == ExternalLinkType.SLACK_STATUS:
+                            status_channel_linked = not ExternalLink.objects.filter(
+                                incident=instance, type=link_type_upper, url=url
+                            ).exists()
                         ExternalLink.objects.update_or_create(
                             incident=instance,
                             type=link_type_upper,
@@ -696,6 +714,10 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                 )
             )
 
+            if status_changed and instance.nudges_snoozed_until:
+                instance.nudges_snoozed_until = None
+                instance.save(update_fields=["nudges_snoozed_until"])
+
             if tracked_changes:
                 occurred_at = timezone.now()
                 if status_changed:
@@ -739,11 +761,8 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                         occurred_at=occurred_at,
                     )
 
-        if (
-            tracked_changes
-            and settings.HOOKS_ENABLED
-            and not self.context.get("skip_hooks")
-        ):
+        hooks_enabled = settings.HOOKS_ENABLED and not self.context.get("skip_hooks")
+        if tracked_changes and hooks_enabled:
             on_incident_updated(
                 instance,
                 old_title=old_title if title_changed else None,
@@ -753,6 +772,12 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                 visibility_changed=visibility_changed,
                 actor=actor,
             )
+
+        if create_status_channel and hooks_enabled:
+            on_status_channel_requested(instance)
+
+        if status_channel_linked and hooks_enabled:
+            on_status_channel_linked(instance)
 
         return instance
 

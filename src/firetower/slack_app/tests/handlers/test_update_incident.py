@@ -160,6 +160,28 @@ class TestUpdateIncidentModal:
         )
         assert "initial_options" not in block["element"]
 
+    def test_status_channel_checkbox_shown_without_status_channel(self, incident):
+        modal = _build_update_incident_modal(incident, CHANNEL_ID)
+        block_ids = {b["block_id"] for b in modal["blocks"]}
+        assert "status_channel_block" in block_ids
+
+    def test_status_channel_checkbox_hidden_with_status_channel(self, incident):
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK_STATUS,
+            url="https://slack.com/archives/C_STATUS",
+        )
+        modal = _build_update_incident_modal(incident, CHANNEL_ID)
+        block_ids = {b["block_id"] for b in modal["blocks"]}
+        assert "status_channel_block" not in block_ids
+
+    def test_status_channel_checkbox_shown_for_private_incident(self, incident):
+        incident.is_private = True
+        incident.save()
+        modal = _build_update_incident_modal(incident, CHANNEL_ID)
+        block_ids = {b["block_id"] for b in modal["blocks"]}
+        assert "status_channel_block" in block_ids
+
 
 @pytest.mark.django_db
 class TestUpdateIncidentSubmission:
@@ -204,6 +226,57 @@ class TestUpdateIncidentSubmission:
         assert incident.impact_summary == "Updated impact"
         client.chat_postMessage.assert_called_once()
         assert "updated" in client.chat_postMessage.call_args[1]["text"]
+
+    @patch("firetower.incidents.serializers.on_status_channel_requested")
+    def test_create_status_channel_requests_hook(self, mock_hook, incident, settings):
+        settings.HOOKS_ENABLED = True
+        ack = MagicMock()
+        client = MagicMock()
+        body = {"user": {"id": "U_CAPTAIN"}}
+        view = {
+            "private_metadata": CHANNEL_ID,
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Test Incident"}},
+                    "severity_block": {
+                        "severity": {"selected_option": {"value": "P2"}}
+                    },
+                    "private_block": {"is_private": {"selected_options": []}},
+                    "status_channel_block": {
+                        "create_status_channel": {
+                            "selected_options": [{"value": "create_status_channel"}]
+                        }
+                    },
+                }
+            },
+        }
+
+        handle_update_incident_submission(ack, body, view, client)
+
+        mock_hook.assert_called_once()
+        assert mock_hook.call_args[0][0].pk == incident.pk
+
+    @patch("firetower.incidents.serializers.on_status_channel_requested")
+    def test_status_channel_not_requested_when_unchecked(
+        self, mock_hook, incident, settings
+    ):
+        settings.HOOKS_ENABLED = True
+        ack = MagicMock()
+        client = MagicMock()
+        body = {"user": {"id": "U_CAPTAIN"}}
+        view = {
+            "private_metadata": CHANNEL_ID,
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Test Incident"}},
+                    "private_block": {"is_private": {"selected_options": []}},
+                }
+            },
+        }
+
+        handle_update_incident_submission(ack, body, view, client)
+
+        mock_hook.assert_not_called()
 
     def test_empty_title_returns_modal_error(self, incident):
         ack = MagicMock()

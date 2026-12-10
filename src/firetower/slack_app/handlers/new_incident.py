@@ -58,9 +58,11 @@ def _create_fallback_channel(
     description = form_data.get("description", "")
     impact_summary = form_data.get("impact_summary", "")
     captain_slack_id = form_data.get("captain_slack_id")
+    affected_service_tags = form_data.get("affected_service_tags", [])
     is_private = form_data.get("is_private", False)
     skip_paging = form_data.get("skip_paging", False)
     alert_url = form_data.get("alert_url", "")
+    create_status_channel = form_data.get("create_status_channel", False)
 
     channel_name = f"{settings.PROJECT_KEY.lower()}-{uuid.uuid4().hex[:8]}"
 
@@ -87,6 +89,9 @@ def _create_fallback_channel(
         metadata_lines.append(f"Description: {escape_slack_text(description)}")
     if impact_summary:
         metadata_lines.append(f"Impact Summary: {escape_slack_text(impact_summary)}")
+    if affected_service_tags:
+        services = ", ".join(affected_service_tags)
+        metadata_lines.append(f"Affected Services: {escape_slack_text(services)}")
     if captain_slack_id:
         metadata_lines.append(f"Captain: <@{captain_slack_id}>")
     metadata_lines.append(f"Reporter: <@{slack_user_id}>")
@@ -127,6 +132,7 @@ def _create_fallback_channel(
         reporter_slack_id=slack_user_id,
         description=description,
         alert_url=alert_url,
+        force_status_channel=create_status_channel,
     )
     decorate_incident_channel(ctx, _slack_service)
 
@@ -182,6 +188,33 @@ _SKIP_PAGING_OPTION: dict[str, Any] = {
     "value": "skip_paging",
 }
 
+_STATUS_CHANNEL_OPTION: dict[str, Any] = {
+    "text": {"type": "plain_text", "text": "Create status channel"},
+    "value": "create_status_channel",
+}
+
+_HIGH_SEVERITY_STATUS_CHANNEL_OPTION: dict[str, Any] = {
+    **_STATUS_CHANNEL_OPTION,
+    "description": {
+        "type": "plain_text",
+        "text": "Public P0/P1 incidents always get one",
+    },
+}
+
+
+_AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
+    "type": "input",
+    "block_id": "affected_service_block",
+    "optional": True,
+    "element": {
+        "type": "multi_external_select",
+        "action_id": "affected_service_tags",
+        "min_query_length": 0,
+        "placeholder": {"type": "plain_text", "text": "Select affected services"},
+    },
+    "label": {"type": "plain_text", "text": "Affected Services"},
+}
+
 
 def _build_options_block(
     severity: str, selected_values: set[str] | None = None
@@ -192,6 +225,9 @@ def _build_options_block(
     is_high = severity in HIGH_SEVERITIES
     if is_high:
         options.append(_SKIP_PAGING_OPTION)
+        options.append(_HIGH_SEVERITY_STATUS_CHANNEL_OPTION)
+    else:
+        options.append(_STATUS_CHANNEL_OPTION)
 
     if selected_values is not None:
         initial_options.extend(o for o in options if o["value"] in selected_values)
@@ -227,6 +263,7 @@ def _build_new_incident_modal(
         if block.get("block_id") == "severity_block":
             block["dispatch_action"] = True
 
+    blocks.append(_AFFECTED_SERVICE_BLOCK)
     blocks.append(_build_options_block(severity, selected_values=selected_options))
 
     submit_text = "Create"
@@ -457,6 +494,7 @@ def _create_incident_via_db(
     client: Any,
     *,
     skip_paging: bool = False,
+    create_status_channel: bool = False,
 ) -> "Incident | None":
     """Run all DB-dependent work to create an incident.
 
@@ -484,9 +522,11 @@ def _create_incident_via_db(
         "severity": form["severity"] or _DEFAULT_SEVERITY.value,
         "description": form["description"],
         "impact_summary": form["impact_summary"],
+        "affected_service_tags": form["affected_service_tags"],
         "captain": captain_email,
         "reporter": user.email,
         "is_private": is_private,
+        "create_status_channel": create_status_channel,
     }
 
     serializer = IncidentWriteSerializer(
@@ -509,7 +549,7 @@ def _create_incident_via_db(
 
 
 def _fallback_form_data(
-    view: dict, *, is_private: bool, skip_paging: bool
+    view: dict, *, is_private: bool, skip_paging: bool, create_status_channel: bool
 ) -> dict[str, Any]:
     """Build the degraded-mode channel form data from a submitted modal view."""
     form = parse_incident_form_values(view, resolve_tags=False)
@@ -519,8 +559,10 @@ def _fallback_form_data(
         "description": form["description"],
         "impact_summary": form["impact_summary"],
         "captain_slack_id": form["captain_slack_id"],
+        "affected_service_tags": form["affected_service_tags"],
         "is_private": is_private,
         "skip_paging": skip_paging,
+        "create_status_channel": create_status_channel,
         "alert_url": form.get("alert_url", ""),
     }
 
@@ -538,6 +580,7 @@ def handle_new_incident_submission(
     selected_values = {opt.get("value") for opt in option_selections}
     is_private = "private" in selected_values
     skip_paging = "skip_paging" in selected_values
+    create_status_channel = "create_status_channel" in selected_values
 
     title = _extract_title(view)
     if not title:
@@ -574,14 +617,22 @@ def handle_new_incident_submission(
     try:
         form = parse_incident_form_values(view)
         incident = _create_incident_via_db(
-            form, slack_user_id, is_private, client, skip_paging=skip_paging
+            form,
+            slack_user_id,
+            is_private,
+            client,
+            skip_paging=skip_paging,
+            create_status_channel=create_status_channel,
         )
     except (OperationalError, InterfaceError):
         logger.exception(
             "Database unreachable during incident creation from Slack modal"
         )
         form_data = _fallback_form_data(
-            view, is_private=is_private, skip_paging=skip_paging
+            view,
+            is_private=is_private,
+            skip_paging=skip_paging,
+            create_status_channel=create_status_channel,
         )
         _create_fallback_channel(client, slack_user_id, form_data)
         return
@@ -590,7 +641,10 @@ def handle_new_incident_submission(
             "Linear unavailable during incident id allocation from Slack modal"
         )
         form_data = _fallback_form_data(
-            view, is_private=is_private, skip_paging=skip_paging
+            view,
+            is_private=is_private,
+            skip_paging=skip_paging,
+            create_status_channel=create_status_channel,
         )
         _create_fallback_channel(
             client,

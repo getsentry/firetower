@@ -3,7 +3,7 @@ from typing import Any
 
 from firetower.auth.models import ExternalProfileType
 from firetower.auth.services import get_or_create_user_from_slack_id
-from firetower.incidents.models import Incident, IncidentSeverity
+from firetower.incidents.models import ExternalLinkType, Incident, IncidentSeverity
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.slack_app.handlers.utils import (
     get_incident_from_channel,
@@ -198,6 +198,32 @@ def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict:
         },
     ]
 
+    has_status_channel = incident.external_links.filter(
+        type=ExternalLinkType.SLACK_STATUS
+    ).exists()
+    if not has_status_channel:
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": "status_channel_block",
+                "optional": True,
+                "element": {
+                    "type": "checkboxes",
+                    "action_id": "create_status_channel",
+                    "options": [
+                        {
+                            "text": {
+                                "type": "plain_text",
+                                "text": "Create status channel",
+                            },
+                            "value": "create_status_channel",
+                        }
+                    ],
+                },
+                "label": {"type": "plain_text", "text": "Status Channel"},
+            }
+        )
+
     return {
         "type": "modal",
         "callback_id": "update_incident_modal",
@@ -243,6 +269,11 @@ def handle_update_incident_submission(
         or []
     )
     is_private = any(opt.get("value") == "private" for opt in private_selections)
+    create_status_channel = bool(
+        values.get("status_channel_block", {})
+        .get("create_status_channel", {})
+        .get("selected_options")
+    )
 
     if not form["title"]:
         ack(
@@ -274,6 +305,7 @@ def handle_update_incident_submission(
             "impact_type_tags": form["impact_type_tags"],
             "affected_service_tags": form["affected_service_tags"],
             "affected_region_tags": form["affected_region_tags"],
+            "create_status_channel": create_status_channel,
         }
         if form["severity"]:
             data["severity"] = form["severity"]

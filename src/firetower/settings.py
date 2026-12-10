@@ -284,7 +284,7 @@ class SlackSettings(TypedDict):
     TEAM_ID: str
     APP_TOKEN: str
     INCIDENT_FEED_CHANNEL_ID: str
-    ALWAYS_INVITED_IDS: list[str]
+    AUTO_INVITE: dict[str, list[str]]
     INCIDENT_GUIDE_MESSAGE: str
     SLASH_COMMAND: str
     TRIAGE_BOT_USER_ID: str
@@ -298,7 +298,7 @@ SLACK: SlackSettings = {
     "TEAM_ID": config.slack.team_id,
     "APP_TOKEN": config.slack.app_token,
     "INCIDENT_FEED_CHANNEL_ID": config.slack.incident_feed_channel_id,
-    "ALWAYS_INVITED_IDS": config.slack.always_invited_ids,
+    "AUTO_INVITE": config.slack.auto_invite,
     "INCIDENT_GUIDE_MESSAGE": config.slack.incident_guide_message,
     "SLASH_COMMAND": config.slack.slash_command,
     "TRIAGE_BOT_USER_ID": config.slack.triage_bot_user_id,

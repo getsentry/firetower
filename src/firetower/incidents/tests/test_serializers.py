@@ -181,7 +181,65 @@ class TestIncidentWriteSerializerHooks:
         )
         assert serializer.is_valid(), serializer.errors
         incident = serializer.save()
-        mock_hook.assert_called_once_with(incident, skip_paging=False, alert_url="")
+        mock_hook.assert_called_once_with(
+            incident, skip_paging=False, alert_url="", create_status_channel=False
+        )
+
+    @patch("firetower.incidents.serializers.on_incident_created")
+    def test_create_forwards_create_status_channel_to_hook(self, mock_hook):
+        serializer = IncidentWriteSerializer(
+            data={
+                "title": "Test",
+                "severity": "P2",
+                "captain": "captain@example.com",
+                "reporter": "reporter@example.com",
+                "create_status_channel": True,
+            }
+        )
+        assert serializer.is_valid(), serializer.errors
+        incident = serializer.save()
+        mock_hook.assert_called_once_with(
+            incident, skip_paging=False, alert_url="", create_status_channel=True
+        )
+
+    @patch("firetower.incidents.serializers.on_status_channel_requested")
+    @patch("firetower.incidents.serializers.on_incident_updated")
+    def test_update_with_create_status_channel_requests_status_channel(
+        self, mock_updated, mock_requested
+    ):
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P2,
+            captain=self.captain,
+            reporter=self.reporter,
+        )
+        serializer = IncidentWriteSerializer(
+            instance=incident,
+            data={"create_status_channel": True},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+        mock_requested.assert_called_once_with(incident)
+        mock_updated.assert_not_called()
+
+    @patch("firetower.incidents.serializers.on_status_channel_requested")
+    @patch("firetower.incidents.serializers.on_incident_updated")
+    def test_update_without_create_status_channel_skips_request(
+        self, mock_updated, mock_requested
+    ):
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P2,
+            captain=self.captain,
+            reporter=self.reporter,
+        )
+        serializer = IncidentWriteSerializer(
+            instance=incident, data={"title": "Renamed"}, partial=True
+        )
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+        mock_requested.assert_not_called()
 
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_create_forwards_alert_url_to_hook(self, mock_hook):
@@ -197,8 +255,45 @@ class TestIncidentWriteSerializerHooks:
         assert serializer.is_valid(), serializer.errors
         incident = serializer.save()
         mock_hook.assert_called_once_with(
-            incident, skip_paging=False, alert_url="https://sentry.io/issues/99"
+            incident,
+            skip_paging=False,
+            alert_url="https://sentry.io/issues/99",
+            create_status_channel=False,
         )
+
+    @pytest.mark.parametrize(
+        ("existing_url", "new_url", "called"),
+        [
+            (None, "https://slack.com/archives/C_STATUS", True),
+            (
+                "https://slack.com/archives/C_OLD",
+                "https://slack.com/archives/C_STATUS",
+                True,
+            ),
+            (
+                "https://slack.com/archives/C_STATUS",
+                "https://slack.com/archives/C_STATUS",
+                False,
+            ),
+        ],
+    )
+    @patch("firetower.incidents.serializers.on_status_channel_linked")
+    def test_update_calls_on_status_channel_linked_when_link_changes(
+        self, mock_hook, existing_url, new_url, called
+    ):
+        incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P2)
+        if existing_url:
+            ExternalLink.objects.create(
+                incident=incident, type=ExternalLinkType.SLACK_STATUS, url=existing_url
+            )
+        serializer = IncidentWriteSerializer(
+            instance=incident,
+            data={"external_links": {"slack_status": new_url}},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+        assert mock_hook.called is called
 
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_calls_on_incident_updated_with_status(self, mock_hook):
@@ -225,6 +320,26 @@ class TestIncidentWriteSerializerHooks:
             visibility_changed=False,
             actor=None,
         )
+
+    @pytest.mark.parametrize(
+        ("data", "cleared"),
+        [({"status": "Mitigated"}, True), ({"severity": "P2"}, False)],
+    )
+    @patch("firetower.incidents.serializers.on_incident_updated")
+    def test_status_change_clears_nudge_snooze(self, mock_hook, data, cleared):
+        snoozed_until = datetime(2026, 12, 1, tzinfo=UTC)
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P1,
+            status=IncidentStatus.ACTIVE,
+            nudges_snoozed_until=snoozed_until,
+        )
+        serializer = IncidentWriteSerializer(instance=incident, data=data, partial=True)
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+
+        incident.refresh_from_db()
+        assert incident.nudges_snoozed_until == (None if cleared else snoozed_until)
 
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_calls_on_incident_updated_with_severity(self, mock_hook):

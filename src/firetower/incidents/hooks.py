@@ -1,6 +1,7 @@
 import logging
+import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -36,6 +37,8 @@ from firetower.integrations.services.slack import escape_slack_text
 
 logger = logging.getLogger(__name__)
 _slack_service = SlackService()
+
+SLACK_CHANNEL_ID_PATTERN = re.compile(r"[CG][A-Z0-9]+")
 _linear_service: LinearService | None = None
 
 
@@ -103,6 +106,8 @@ PAGING_POLICIES: dict[str, PolicyConfig] = {
 
 PD_SUMMARY_MAX_LENGTH = 1024
 
+AUTO_INVITE_ALL_SERVICES = "*"
+
 
 @dataclass
 class ChannelSetupContext:
@@ -122,6 +127,24 @@ class ChannelSetupContext:
     incident_number: str | None = None
     topic: str | None = None
     alert_url: str | None = None
+    affected_services: list[str] = field(default_factory=list)
+    force_status_channel: bool = False
+
+
+def get_auto_invite_ids(affected_services: list[str]) -> list[str]:
+    """Return the Slack user IDs that SLACK["AUTO_INVITE"] maps to these services.
+
+    Service keys match tag names case-insensitively, and "*" matches every incident.
+    """
+    matching_keys = {AUTO_INVITE_ALL_SERVICES, *(s.lower() for s in affected_services)}
+    ids: list[str] = []
+    for service, user_ids in settings.SLACK.get("AUTO_INVITE", {}).items():
+        if service.lower() not in matching_keys:
+            continue
+        for uid in user_ids:
+            if uid not in ids:
+                ids.append(uid)
+    return ids
 
 
 def page_for_channel(
@@ -538,16 +561,14 @@ def _create_status_channel_for_context(
 
     Returns the status channel ID if created, None otherwise.
     """
-    if ctx.severity not in HIGH_SEVERITIES:
-        return None
-
-    if ctx.is_private:
+    auto_create = not ctx.is_private and ctx.severity in HIGH_SEVERITIES
+    if not auto_create and not ctx.force_status_channel:
         return None
 
     status_channel_name = f"{ctx.channel_name}-status"
     try:
         status_channel_id = slack_service.create_channel(
-            status_channel_name, is_private=False
+            status_channel_name, is_private=ctx.is_private
         )
     except Exception:
         logger.exception(f"Failed to create status channel {status_channel_name}")
@@ -590,10 +611,10 @@ def _create_status_channel_for_context(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in users_to_invite:
         users_to_invite.append(ctx.reporter_slack_id)
 
-    always_invited = settings.SLACK.get("ALWAYS_INVITED_IDS", [])
-    for uid in always_invited:
-        if uid not in users_to_invite:
-            users_to_invite.append(uid)
+    if not ctx.is_private:
+        for uid in get_auto_invite_ids(ctx.affected_services):
+            if uid not in users_to_invite:
+                users_to_invite.append(uid)
 
     if users_to_invite:
         try:
@@ -614,7 +635,9 @@ def _create_status_channel_for_context(
     return status_channel_id
 
 
-def _create_status_channel(incident: Incident, main_channel_id: str) -> None:
+def _create_status_channel(
+    incident: Incident, main_channel_id: str, *, force: bool = False
+) -> None:
     captain_slack_id = get_slack_user_id(incident.captain) if incident.captain else None
     reporter_slack_id = (
         get_slack_user_id(incident.reporter) if incident.reporter else None
@@ -630,6 +653,8 @@ def _create_status_channel(incident: Incident, main_channel_id: str) -> None:
         incident_url=_build_incident_url(incident),
         incident_number=incident.incident_number,
         topic=build_channel_topic(incident, captain_slack_id),
+        affected_services=incident.affected_service_tag_names,
+        force_status_channel=force,
     )
     status_channel_id = _create_status_channel_for_context(ctx, _slack_service)
     if status_channel_id:
@@ -1003,8 +1028,7 @@ def decorate_incident_channel(
     if ctx.reporter_slack_id and ctx.reporter_slack_id not in ids_to_invite:
         ids_to_invite.append(ctx.reporter_slack_id)
     if not ctx.is_private:
-        always_invited = settings.SLACK.get("ALWAYS_INVITED_IDS", [])
-        for uid in always_invited:
+        for uid in get_auto_invite_ids(ctx.affected_services):
             if uid not in ids_to_invite:
                 ids_to_invite.append(uid)
     if ids_to_invite:
@@ -1457,7 +1481,11 @@ def schedule_statuspage_followup_reminder(
 
 
 def on_incident_created(
-    incident: Incident, *, skip_paging: bool = False, alert_url: str = ""
+    incident: Incident,
+    *,
+    skip_paging: bool = False,
+    alert_url: str = "",
+    create_status_channel: bool = False,
 ) -> None:
     # Use get_or_create to atomically claim the ExternalLink row before calling
     # the Slack API.  If two concurrent requests both reach this point, only one
@@ -1550,6 +1578,8 @@ def on_incident_created(
             incident_number=incident.incident_number,
             topic=build_channel_topic(incident, captain_slack_id),
             alert_url=alert_url,
+            affected_services=incident.affected_service_tag_names,
+            force_status_channel=create_status_channel,
         )
         status_channel_id = decorate_incident_channel(
             ctx,
@@ -1776,6 +1806,37 @@ def on_title_changed(incident: Incident) -> None:
     _sync_linear_title(incident)
 
 
+def on_status_channel_linked(incident: Incident) -> None:
+    """Sync the topic of a status channel that was linked by hand.
+
+    Firetower does not join the channel on its own, since the link is
+    caller-editable. When it isn't a member, ask the incident channel to
+    invite it.
+    """
+    try:
+        status_channel_id = _get_status_channel_id(incident)
+        if not status_channel_id or not SLACK_CHANNEL_ID_PATTERN.fullmatch(
+            status_channel_id
+        ):
+            return
+        if _slack_service.set_channel_topic(
+            status_channel_id, build_channel_topic(incident)
+        ):
+            return
+        channel_id = _get_channel_id(incident)
+        if channel_id:
+            _slack_service.post_message(
+                channel_id,
+                f"Firetower can't update the status channel <#{status_channel_id}>. "
+                "Run `/invite @Firetower` there so Firetower can keep its topic "
+                "and updates in sync.",
+            )
+    except Exception:
+        logger.exception(
+            f"Error in on_status_channel_linked for incident {incident.id}"
+        )
+
+
 def _is_incidents_own_channel(incident: Incident, channel_id: str) -> bool:
     """Verify channel_id actually names this incident's own channel before
     allowing an admin-privileged action on it. Incident external links are
@@ -1841,12 +1902,11 @@ def on_captain_changed(incident: Incident) -> None:
             )
             _invite_user_to_channel(channel_id, incident.captain)
 
-            if incident.severity in HIGH_SEVERITIES:
-                status_channel_id = _get_status_channel_id(incident)
-                if status_channel_id:
-                    _invite_user_to_channel(
-                        status_channel_id, incident.captain, slack_user_id=slack_id
-                    )
+            status_channel_id = _get_status_channel_id(incident)
+            if status_channel_id:
+                _invite_user_to_channel(
+                    status_channel_id, incident.captain, slack_user_id=slack_id
+                )
     except Exception:
         logger.exception(f"Error in on_captain_changed for incident {incident.id}")
 
@@ -2074,18 +2134,17 @@ def on_incident_updated(
                 f"Failed to invite captain in on_incident_updated for incident {incident.id}"
             )
 
-        if incident.severity in HIGH_SEVERITIES:
-            try:
-                status_channel_id = _get_status_channel_id(incident)
-                if status_channel_id:
-                    slack_id = get_slack_user_id(incident.captain)
-                    _invite_user_to_channel(
-                        status_channel_id, incident.captain, slack_user_id=slack_id
-                    )
-            except Exception:
-                logger.exception(
-                    f"Failed to invite captain to status channel in on_incident_updated for incident {incident.id}"
+        try:
+            status_channel_id = _get_status_channel_id(incident)
+            if status_channel_id:
+                slack_id = get_slack_user_id(incident.captain)
+                _invite_user_to_channel(
+                    status_channel_id, incident.captain, slack_user_id=slack_id
                 )
+        except Exception:
+            logger.exception(
+                f"Failed to invite captain to status channel in on_incident_updated for incident {incident.id}"
+            )
 
     # Title or visibility change: sync linear
     if old_title is not None or visibility_changed:
@@ -2094,3 +2153,16 @@ def on_incident_updated(
     # Captain change: sync linear assignee
     if captain_changed:
         _sync_linear_assignee(incident)
+
+
+def on_status_channel_requested(incident: Incident) -> None:
+    """Create a status channel for an existing incident if it doesn't have one yet."""
+    try:
+        channel_id = _get_channel_id(incident)
+        if not channel_id or _get_status_channel_id(incident):
+            return
+        _create_status_channel(incident, channel_id, force=True)
+    except Exception:
+        logger.exception(
+            f"Failed to create requested status channel for incident {incident.id}"
+        )

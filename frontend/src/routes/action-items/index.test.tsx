@@ -1,6 +1,6 @@
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {createMemoryHistory, createRouter, RouterProvider} from '@tanstack/react-router';
-import {render, screen, waitFor, within} from '@testing-library/react';
+import {act, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -632,6 +632,59 @@ describe('Action item dashboard', () => {
     );
     expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument();
     expect(screen.getByRole('button', {name: 'Next', exact: true})).toBeDisabled();
+  });
+
+  it('keeps the dashboard visible while loading a different queue view', async () => {
+    const user = userEvent.setup();
+    const router = await renderRoute();
+    router.update({defaultPendingMs: 0, defaultPendingMinMs: 0});
+    let completeRequest!: (data: DashboardData) => void;
+    mockApiGet.mockReturnValueOnce(
+      new Promise<DashboardData>(resolve => {
+        completeRequest = resolve;
+      })
+    );
+
+    try {
+      await chooseOption(user, 'Queue view', /^All open/);
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      });
+      expect(
+        screen.queryByRole('status', {name: 'Loading action item dashboard'})
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', {name: 'Team progress'})).toBeVisible();
+      expect(screen.getByRole('heading', {name: 'Follow-up queue'})).toBeVisible();
+    } finally {
+      await act(async () => completeRequest(mockData));
+    }
+    await waitFor(() => expect(router.state.location.search.view).toBe('open'));
+  });
+
+  it('preserves scroll when scope, queue filters, search, or page changes', async () => {
+    const user = userEvent.setup();
+    const router = await renderRoute();
+    const navigate = vi.spyOn(router, 'navigate');
+
+    await chooseOption(user, 'Time range', /^14d/);
+    const severity = screen.getByRole('group', {name: 'Incident severity'});
+    await user.click(within(severity).getByRole('button', {name: 'All', exact: true}));
+    await user.click(screen.getByRole('option', {name: 'P1'}));
+    await chooseOption(user, 'Queue view', /^All open/);
+    await chooseOption(user, 'Queue team', /^Infrastructure/);
+    await user.type(screen.getByRole('searchbox'), 'rollback');
+    await user.click(screen.getByRole('button', {name: 'Search', exact: true}));
+    await user.click(screen.getByRole('button', {name: 'Next', exact: true}));
+    await waitFor(() => expect(router.state.location.search.page).toBe(2));
+    await user.click(screen.getByRole('button', {name: 'Clear filters'}));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({time_range: '14d', severity: 'P1'})
+    );
+
+    expect(navigate).toHaveBeenCalledTimes(7);
+    for (const [options] of navigate.mock.calls) {
+      expect(options).toMatchObject({resetScroll: false});
+    }
   });
 
   it('refreshes cached data without issuing a mutation', async () => {

@@ -62,8 +62,9 @@ class TestNewIncidentModal:
 
     @patch("firetower.slack_app.bolt.get_bolt_app")
     def test_new_modal_has_minimal_blocks(self, mock_get_bolt_app):
-        """The /inc new modal should only require title + severity. Tag blocks
-        are deferred to /inc mitigated and /inc resolved."""
+        """The /inc new modal should only require title + severity. Affected
+        services is optional; other tag blocks are deferred to /inc mitigated
+        and /inc resolved."""
         ack = MagicMock()
         body = {"trigger_id": "T12345"}
         command = {"text": "new"}
@@ -80,6 +81,7 @@ class TestNewIncidentModal:
             "description_block",
             "impact_summary_block",
             "alert_url_block",
+            "affected_service_block",
             "options_block",
         }
 
@@ -130,6 +132,22 @@ class TestBuildNewIncidentModal:
         modal = _build_new_incident_modal()
         assert "skip_paging" not in _option_values(modal)
 
+    def test_status_channel_option_present_for_low_severity(self):
+        modal = _build_new_incident_modal(severity="P2")
+        assert "create_status_channel" in _option_values(modal)
+        assert "create_status_channel" not in _initial_values(modal)
+
+    def test_status_channel_option_present_for_high_severity(self):
+        modal = _build_new_incident_modal(severity="P1")
+        assert "create_status_channel" in _option_values(modal)
+        assert "create_status_channel" not in _initial_values(modal)
+
+    def test_selected_options_preserves_status_channel_for_high_severity(self):
+        modal = _build_new_incident_modal(
+            severity="P0", selected_options={"create_status_channel"}
+        )
+        assert _initial_values(modal) == {"create_status_channel"}
+
     def test_private_option_always_present(self):
         modal = _build_new_incident_modal()
         assert "private" in _option_values(modal)
@@ -170,6 +188,15 @@ class TestBuildNewIncidentModal:
         assert alert_url_block["optional"] is True
         assert alert_url_block["element"]["type"] == "url_text_input"
         assert alert_url_block["element"]["action_id"] == "alert_url"
+
+    def test_affected_service_block_present_and_optional(self):
+        modal = _build_new_incident_modal()
+        block = next(
+            b for b in modal["blocks"] if b.get("block_id") == "affected_service_block"
+        )
+        assert block["optional"] is True
+        assert block["element"]["type"] == "multi_external_select"
+        assert block["element"]["action_id"] == "affected_service_tags"
 
 
 class TestSeverityAction:
@@ -357,7 +384,42 @@ class TestNewIncidentSubmission:
         assert incident.captain == self.user
         assert incident.reporter == self.user
         assert incident.timeline_events.get().actor == self.user
+        assert incident.affected_service_tag_names == []
         client.chat_postMessage.assert_called_once()
+
+    @patch("firetower.incidents.serializers.on_incident_created")
+    @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
+    def test_creates_incident_with_affected_services(self, mock_get_user, mock_hook):
+        mock_get_user.return_value = self.user
+        Tag.objects.create(name="API", type=TagType.AFFECTED_SERVICE)
+
+        ack = MagicMock()
+        client = MagicMock()
+        body = {"user": {"id": "U_TEST"}}
+        view = {
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Test Incident"}},
+                    "severity_block": {
+                        "severity": {"selected_option": {"value": "P2"}},
+                    },
+                    "affected_service_block": {
+                        "affected_service_tags": {
+                            "selected_options": [
+                                {"value": "API"},
+                                {"value": "__create__:Payments"},
+                            ]
+                        }
+                    },
+                    "options_block": {"incident_options": {"selected_options": []}},
+                }
+            }
+        }
+
+        handle_new_incident_submission(ack, body, view, client)
+
+        incident = Incident.objects.get(title="Test Incident")
+        assert incident.affected_service_tag_names == ["API", "Payments"]
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     @patch("firetower.incidents.serializers.on_incident_created")
@@ -488,6 +550,42 @@ class TestNewIncidentSubmission:
 
         mock_hook.assert_called_once()
         assert mock_hook.call_args[1]["skip_paging"] is False
+        assert mock_hook.call_args[1]["create_status_channel"] is False
+
+    @patch("firetower.incidents.serializers.on_incident_created")
+    @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
+    def test_create_status_channel_passed_to_hook(
+        self, mock_get_user, mock_hook, settings
+    ):
+        settings.HOOKS_ENABLED = True
+        mock_get_user.return_value = self.user
+
+        ack = MagicMock()
+        client = MagicMock()
+        body = {"user": {"id": "U_TEST"}}
+        view = {
+            "state": {
+                "values": {
+                    "title_block": {"title": {"value": "Customer-facing P2"}},
+                    "severity_block": {
+                        "severity": {
+                            "selected_option": {"value": "P2"},
+                        }
+                    },
+                    "description_block": {"description": {"value": ""}},
+                    "options_block": {
+                        "incident_options": {
+                            "selected_options": [{"value": "create_status_channel"}]
+                        }
+                    },
+                }
+            }
+        }
+
+        handle_new_incident_submission(ack, body, view, client)
+
+        mock_hook.assert_called_once()
+        assert mock_hook.call_args[1]["create_status_channel"] is True
 
     def test_empty_title_returns_modal_error(self):
         ack = MagicMock()
@@ -578,7 +676,9 @@ class TestNewIncidentSubmission:
                     "options_block": {"incident_options": {"selected_options": []}},
                     "impact_type_block": {"impact_type_tags": {"selected_options": []}},
                     "affected_service_block": {
-                        "affected_service_tags": {"selected_options": []}
+                        "affected_service_tags": {
+                            "selected_options": [{"value": "__create__:Payments"}]
+                        }
                     },
                     "affected_region_block": {
                         "affected_region_tags": {"selected_options": []}
@@ -598,6 +698,7 @@ class TestNewIncidentSubmission:
         assert form_data["severity"] == "P1"
         assert form_data["description"] == "Description"
         assert form_data["captain_slack_id"] == "U_CAP"
+        assert form_data["affected_service_tags"] == ["Payments"]
         assert form_data["is_private"] is False
 
     @patch("firetower.slack_app.handlers.new_incident._create_fallback_channel")
@@ -880,7 +981,22 @@ class TestFallbackChannel:
         assert "Captain: <@U_CAPTAIN>" in metadata_text
         assert "Reporter: <@U_REPORTER>" in metadata_text
         assert "Private: no" in metadata_text
+        assert "Affected Services" not in metadata_text
         mock_slack_svc.pin_message.assert_called_once_with("C_FALLBACK", "1234.5678")
+
+    @patch("firetower.slack_app.handlers.new_incident._slack_service")
+    def test_metadata_includes_affected_services(self, mock_slack_svc):
+        mock_slack_svc.create_channel.return_value = "C_FALLBACK"
+        mock_slack_svc.post_message.return_value = "1234.5678"
+        client = MagicMock()
+
+        form_data = self._base_form_data()
+        form_data["affected_service_tags"] = ["API", "Payments"]
+
+        _create_fallback_channel(client, "U_REPORTER", form_data)
+
+        metadata_text = mock_slack_svc.post_message.call_args_list[0][0][1]
+        assert "Affected Services: API, Payments" in metadata_text
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_posts_degraded_mode_warning(self, mock_slack_svc):
@@ -925,10 +1041,13 @@ class TestFallbackChannel:
         assert len(guide_calls) == 1
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_invites_captain_reporter_and_always_invited(
+    def test_invites_captain_reporter_and_wildcard_auto_invite(
         self, mock_slack_svc, settings
     ):
-        settings.SLACK = {**settings.SLACK, "ALWAYS_INVITED_IDS": ["U_ALWAYS"]}
+        settings.SLACK = {
+            **settings.SLACK,
+            "AUTO_INVITE": {"*": ["U_ALWAYS"], "snuba": ["U_SNUBA"]},
+        }
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1136,7 +1255,7 @@ class TestResolveTagValues:
         )
 
         assert resolved == ["payments", "us-east-1"]
-        assert not Tag.objects.exists()
+        assert not Tag.objects.filter(type=TagType.AFFECTED_SERVICE).exists()
 
     def test_skips_empty_after_strip(self):
         resolved = _resolve_tag_values(
