@@ -138,6 +138,14 @@ class LinearConfig:
 
 
 @deserialize
+class SentryAnnotationsConfig:
+    org_slug: str
+    base_url: str
+    api_token: str = ""  # secret: SENTRY_ANNOTATIONS_API_TOKEN
+    data_loss_impact_tag: str = "data-loss"
+
+
+@deserialize
 class AuthConfig:
     iap_enabled: bool
     iap_audience: str | None
@@ -167,6 +175,7 @@ class ConfigFile:
     salt_keys: list[str] = field(default_factory=list)
     notion: NotionConfig | None = None
     genai: GenAIConfig | None = None
+    sentry_annotations: SentryAnnotationsConfig | None = None
     log_level: str = "INFO"
     hooks_enabled: bool = (
         False  # TODO: remove after hooks migration is complete and always enable
@@ -235,6 +244,7 @@ class ConfigFile:
             (self.statuspage, "api_key", "STATUSPAGE_API_KEY"),
             (self.notion, "integration_token", "NOTION_INTEGRATION_TOKEN"),
             (self.genai, "api_key", "OPENROUTER_API_KEY"),
+            (self.sentry_annotations, "api_token", "SENTRY_ANNOTATIONS_API_TOKEN"),
         ]
         for target, attr, env_var in overrides:
             if target is not None:
@@ -293,6 +303,11 @@ class ConfigFile:
             (
                 "notion.integration_token (env: NOTION_INTEGRATION_TOKEN)",
                 self.notion is None or bool(self.notion.integration_token),
+            ),
+            (
+                "sentry_annotations.api_token (env: SENTRY_ANNOTATIONS_API_TOKEN)",
+                self.sentry_annotations is None
+                or bool(self.sentry_annotations.api_token),
             ),
         ]
         missing = [label for label, satisfied in checks if not satisfied]

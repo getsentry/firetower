@@ -331,6 +331,25 @@ STATUSPAGE: StatuspageSettings | None = (
     else None
 )
 
+
+class SentryAnnotationsSettings(TypedDict):
+    ORG_SLUG: str
+    BASE_URL: str
+    API_TOKEN: str
+    DATA_LOSS_IMPACT_TAG: str
+
+
+SENTRY_ANNOTATIONS: SentryAnnotationsSettings | None = (
+    {
+        "ORG_SLUG": config.sentry_annotations.org_slug,
+        "BASE_URL": config.sentry_annotations.base_url,
+        "API_TOKEN": config.sentry_annotations.api_token,
+        "DATA_LOSS_IMPACT_TAG": config.sentry_annotations.data_loss_impact_tag,
+    }
+    if config.sentry_annotations
+    else None
+)
+
 NOTION: dict | None = (
     {
         "INTEGRATION_TOKEN": config.notion.integration_token,
