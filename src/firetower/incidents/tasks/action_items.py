@@ -190,7 +190,9 @@ def refresh_action_item_dashboard() -> None:
                 logger.warning("Dashboard sync failed for incident %s", incident.id)
                 continue
             try:
-                stats = reconcile_action_items(incident, children, linear_service)
+                stats = reconcile_action_items(
+                    incident, children, linear_service, skip_if_changed=True
+                )
                 if stats.errors:
                     logger.warning("Dashboard sync failed for incident %s", incident.id)
             except Exception:

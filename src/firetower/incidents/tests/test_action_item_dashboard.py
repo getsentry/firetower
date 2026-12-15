@@ -1037,6 +1037,59 @@ class TestDashboardSync:
         assert not ActionItem.objects.filter(pk=removed.pk).exists()
         assert later.action_items_last_synced_at == NOW
 
+    @pytest.mark.parametrize("change", ["newer_sync", "relinked"])
+    def test_hourly_sweep_skips_a_snapshot_that_became_stale(self, dashboard, change):
+        _, _, incident = dashboard
+        old_sync = NOW - timedelta(days=2)
+        Incident.objects.filter(pk=incident.pk).update(
+            action_items_last_synced_at=old_sync
+        )
+        sibling = Incident.objects.create(
+            title="Healthy sibling", severity="P4", linear_parent_issue_id="sibling"
+        )
+
+        def fetch_stale_batch(parent_ids):
+            assert set(parent_ids) == {"parent", "sibling"}
+            current = Incident.objects.get(pk=incident.pk)
+            if change == "newer_sync":
+                children = [
+                    LinearService()._parse_issue(
+                        {
+                            "id": "keep",
+                            "identifier": "ENG-1",
+                            "title": "new",
+                            "url": "url",
+                        },
+                        "child",
+                    )
+                ]
+                with patch.object(
+                    LinearService, "get_child_issues", return_value=children
+                ):
+                    assert (
+                        sync_action_items_from_linear(current, force=True).created == 1
+                    )
+            else:
+                current.linear_parent_issue_id = "new-parent"
+                current.save(update_fields=["linear_parent_issue_id"])
+                make_item(current, linear_issue_id="keep")
+            return {"parent": [], "sibling": []}
+
+        with patch.object(
+            LinearService, "get_child_issues_batch", side_effect=fetch_stale_batch
+        ):
+            unwrap(refresh_action_item_dashboard)()
+
+        incident.refresh_from_db()
+        sibling.refresh_from_db()
+        assert list(
+            incident.action_items.values_list("linear_issue_id", flat=True)
+        ) == ["keep"]
+        assert incident.action_items_last_synced_at == (
+            NOW if change == "newer_sync" else old_sync
+        )
+        assert sibling.action_items_last_synced_at == NOW
+
     def test_manual_sync_still_refreshes_incidents_outside_the_window(self, dashboard):
         client, _, incident = dashboard
         Incident.objects.filter(pk=incident.pk).update(

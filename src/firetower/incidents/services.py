@@ -338,18 +338,53 @@ def sync_action_items_from_linear(
 
 
 def reconcile_action_items(
-    incident: Incident, children: list[dict], linear_service: LinearService
+    incident: Incident,
+    children: list[dict],
+    linear_service: LinearService,
+    *,
+    skip_if_changed: bool = False,
 ) -> ActionItemsSyncStats:
     """Apply a complete set of Linear children to the incident."""
-    stats = ActionItemsSyncStats()
-    all_issues: dict[str, dict] = {}
-    for issue in children:
-        all_issues[issue["id"]] = issue
-
+    all_issues = {issue["id"]: issue for issue in children}
     logger.info(f"Syncing {len(all_issues)} Linear issues to incident {incident.id}")
-
     assignee_map = _resolve_assignees(all_issues)
 
+    with transaction.atomic():
+        current = Incident.objects.select_for_update(no_key=True).get(pk=incident.pk)
+        if skip_if_changed and (
+            current.linear_parent_issue_id != incident.linear_parent_issue_id
+            or current.action_items_last_synced_at
+            != incident.action_items_last_synced_at
+        ):
+            logger.info(
+                "Skipping stale action item snapshot for incident %s", incident.pk
+            )
+            return ActionItemsSyncStats(skipped=True)
+
+        stats = _store_action_items(current, all_issues, assignee_map)
+    incident.action_items_last_synced_at = current.action_items_last_synced_at
+
+    stats.errors.extend(
+        _set_action_item_labels(linear_service, list(all_issues.values()))
+    )
+
+    if current.severity in (IncidentSeverity.P0, IncidentSeverity.P1):
+        for issue in all_issues.values():
+            _set_action_item_sla(linear_service, issue)
+
+    logger.info(
+        f"Action item sync complete for incident {incident.id}: "
+        f"{stats.created} created, {stats.updated} updated, {stats.deleted} deleted"
+    )
+
+    return stats
+
+
+def _store_action_items(
+    incident: Incident,
+    all_issues: dict[str, dict],
+    assignee_map: dict[str, User | None],
+) -> ActionItemsSyncStats:
     existing = {ai.linear_issue_id: ai for ai in incident.action_items.all()}
     to_create: list[ActionItem] = []
     to_update: list[ActionItem] = []
@@ -422,35 +457,19 @@ def reconcile_action_items(
                 )
             )
 
-    with transaction.atomic():
-        if to_create:
-            ActionItem.objects.bulk_create(to_create)
-        if to_update:
-            ActionItem.objects.bulk_update(to_update, update_fields)
-        stats.created = len(to_create)
-        stats.updated = len(to_update)
+    if to_create:
+        ActionItem.objects.bulk_create(to_create)
+    if to_update:
+        ActionItem.objects.bulk_update(to_update, update_fields)
 
-        deleted_count, _ = (
-            ActionItem.objects.filter(incident=incident)
-            .exclude(linear_issue_id__in=seen_linear_ids)
-            .delete()
-        )
-        stats.deleted = deleted_count
-
-        incident.action_items_last_synced_at = timezone.now()
-        incident.save(update_fields=["action_items_last_synced_at"])
-
-    stats.errors.extend(
-        _set_action_item_labels(linear_service, list(all_issues.values()))
+    deleted_count, _ = (
+        ActionItem.objects.filter(incident=incident)
+        .exclude(linear_issue_id__in=seen_linear_ids)
+        .delete()
     )
 
-    if incident.severity in (IncidentSeverity.P0, IncidentSeverity.P1):
-        for issue in all_issues.values():
-            _set_action_item_sla(linear_service, issue)
-
-    logger.info(
-        f"Action item sync complete for incident {incident.id}: "
-        f"{stats.created} created, {stats.updated} updated, {stats.deleted} deleted"
+    incident.action_items_last_synced_at = timezone.now()
+    incident.save(update_fields=["action_items_last_synced_at"])
+    return ActionItemsSyncStats(
+        created=len(to_create), updated=len(to_update), deleted=deleted_count
     )
-
-    return stats
