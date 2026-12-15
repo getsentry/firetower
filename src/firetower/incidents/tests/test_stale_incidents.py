@@ -12,15 +12,13 @@ from firetower.incidents.models import (
     Incident,
     IncidentSeverity,
     IncidentStatus,
-    TimelineEvent,
-    TimelineEventSource,
-    TimelineEventType,
 )
 from firetower.incidents.tasks import send_stale_incident_nudges
 from firetower.incidents.tasks.stale_incidents import (
     count_business_days,
     subtract_business_days,
 )
+from firetower.incidents.timeline.events import record_status_changed
 from firetower.integrations.services.slack import SlackReadError
 
 # Wednesday
@@ -109,12 +107,8 @@ class TestSendStaleIncidentNudges:
             url=f"https://sentry.slack.com/archives/{CHANNEL_ID}",
         )
         if status_changed_at:
-            TimelineEvent.objects.create(
-                incident=incident,
-                source=TimelineEventSource.USER,
-                event_type=TimelineEventType.STATUS_CHANGED,
-                occurred_at=status_changed_at,
-                payload={"old": "Active", "new": status},
+            record_status_changed(
+                incident, IncidentStatus.ACTIVE, status, occurred_at=status_changed_at
             )
         return incident
 
@@ -310,16 +304,37 @@ class TestSendStaleIncidentNudges:
         self._run(now=NOW + timedelta(days=1, hours=1))
         slack.post_message.assert_called_once()
 
-    def test_sends_each_postmortem_reminder_once_from_mitigation(self, slack):
+    def test_sends_each_postmortem_reminder_once_from_latest_mitigated_event(
+        self, slack
+    ):
         captain = self._make_captain()
         first_reminder = NOW + timedelta(days=7)
         deadline = NOW + timedelta(days=14)
         incident = self._make_incident(
             status=IncidentStatus.POSTMORTEM,
-            time_mitigated=NOW,
+            created_at=NOW - timedelta(days=14),
+            time_mitigated=NOW - timedelta(days=13),
             status_changed_at=NOW + timedelta(days=2),
             captain=captain,
             last_nudge_at=first_reminder - timedelta(hours=1),
+        )
+        record_status_changed(
+            incident,
+            IncidentStatus.ACTIVE,
+            IncidentStatus.MITIGATED,
+            occurred_at=NOW - timedelta(days=12),
+        )
+        record_status_changed(
+            incident,
+            IncidentStatus.MITIGATED,
+            IncidentStatus.ACTIVE,
+            occurred_at=NOW - timedelta(days=8),
+        )
+        record_status_changed(
+            incident,
+            IncidentStatus.ACTIVE,
+            IncidentStatus.MITIGATED,
+            occurred_at=NOW,
         )
 
         self._run(now=first_reminder - timedelta(seconds=1))
@@ -331,7 +346,7 @@ class TestSendStaleIncidentNudges:
         channel, message = slack.post_message.call_args.args
         assert channel == CHANNEL_ID
         assert message.startswith("<@UCAPTAIN> It's been 5 business days")
-        assert "since this incident was mitigated" in message
+        assert "since this incident was marked Mitigated" in message
         assert "run the postmortem by the end of the second week" in message
         assert "run `/testinc done`" in message
 
@@ -354,8 +369,12 @@ class TestSendStaleIncidentNudges:
         assert incident.postmortem_reminder_days_sent == 10
         assert incident.last_nudge_at == first_reminder - timedelta(hours=1)
 
-    def test_postmortem_reminder_falls_back_to_status_change(self, slack):
-        self._make_incident(status=IncidentStatus.POSTMORTEM, status_changed_at=NOW)
+    def test_postmortem_reminder_falls_back_to_postmortem_event(self, slack):
+        self._make_incident(
+            status=IncidentStatus.POSTMORTEM,
+            time_mitigated=NOW - timedelta(days=21),
+            status_changed_at=NOW,
+        )
 
         self._run(now=NOW + timedelta(days=6))
         slack.post_message.assert_not_called()
@@ -367,11 +386,25 @@ class TestSendStaleIncidentNudges:
             in slack.post_message.call_args.args[1]
         )
 
+    def test_postmortem_reminder_without_status_events_uses_creation_time(self, slack):
+        self._make_incident(status=IncidentStatus.POSTMORTEM)
+
+        self._run()
+
+        slack.post_message.assert_called_once()
+        assert "since this incident was created" in slack.post_message.call_args.args[1]
+
     def test_postmortem_overdue_sends_only_latest_reminder_and_retries_failure(
         self, slack
     ):
         incident = self._make_incident(
-            status=IncidentStatus.POSTMORTEM, time_mitigated=NOW - timedelta(days=21)
+            status=IncidentStatus.POSTMORTEM, created_at=NOW - timedelta(days=22)
+        )
+        record_status_changed(
+            incident,
+            IncidentStatus.ACTIVE,
+            IncidentStatus.MITIGATED,
+            occurred_at=NOW - timedelta(days=21),
         )
         slack.post_message.return_value = None
 
@@ -391,7 +424,7 @@ class TestSendStaleIncidentNudges:
 
     @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
     def test_skips_closed_incidents(self, slack, status):
-        self._make_incident(status=status, time_mitigated=NOW - timedelta(days=21))
+        self._make_incident(status=status, created_at=NOW - timedelta(days=21))
 
         self._run()
 
@@ -402,7 +435,7 @@ class TestSendStaleIncidentNudges:
     )
     def test_skips_private_incident(self, slack, status):
         self._make_incident(
-            status=status, is_private=True, time_mitigated=NOW - timedelta(days=21)
+            status=status, is_private=True, created_at=NOW - timedelta(days=21)
         )
 
         self._run()
@@ -484,7 +517,7 @@ class TestSendStaleIncidentNudges:
         "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
     )
     def test_disabled_by_default(self, slack, status):
-        self._make_incident(status=status, time_mitigated=NOW - timedelta(days=21))
+        self._make_incident(status=status, created_at=NOW - timedelta(days=21))
 
         with patch.dict(settings.SLACK, {"STALE_INCIDENT_NUDGES_ENABLED": False}):
             self._run()

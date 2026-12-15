@@ -106,14 +106,15 @@ def _last_human_activity(
     return latest
 
 
-def _last_status_change(incident: Incident) -> datetime:
-    occurred_at = (
-        incident.timeline_events.filter(event_type=TimelineEventType.STATUS_CHANGED)
-        .order_by("-occurred_at")
-        .values_list("occurred_at", flat=True)
-        .first()
+def _last_status_change(
+    incident: Incident, *, to_status: IncidentStatus | None = None
+) -> datetime | None:
+    events = incident.timeline_events.filter(
+        event_type=TimelineEventType.STATUS_CHANGED
     )
-    return occurred_at or incident.created_at
+    if to_status is not None:
+        events = events.filter(payload__new=to_status)
+    return events.order_by("-occurred_at").values_list("occurred_at", flat=True).first()
 
 
 def _nudge_timezone(
@@ -175,7 +176,20 @@ def _send_postmortem_reminder(
     local_now: datetime,
 ) -> None:
     """Send only the latest applicable reminder when both thresholds have passed."""
-    anchor = incident.time_mitigated or _last_status_change(incident)
+    mitigated_at = _last_status_change(incident, to_status=IncidentStatus.MITIGATED)
+    if mitigated_at is not None:
+        anchor = mitigated_at
+        anchor_label = "this incident was marked Mitigated"
+    else:
+        postmortem_at = _last_status_change(
+            incident, to_status=IncidentStatus.POSTMORTEM
+        )
+        anchor = postmortem_at or incident.created_at
+        anchor_label = (
+            "this incident entered Postmortem"
+            if postmortem_at is not None
+            else "this incident was created"
+        )
     days = count_business_days(anchor.astimezone(local_now.tzinfo), local_now)
 
     if days >= POSTMORTEM_DEADLINE_DAYS:
@@ -198,11 +212,6 @@ def _send_postmortem_reminder(
         return
 
     captain_mention = f"<@{captain_slack_id}> " if captain_slack_id else ""
-    anchor_label = (
-        "this incident was mitigated"
-        if incident.time_mitigated
-        else "this incident entered Postmortem"
-    )
     cmd = settings.SLACK.get("SLASH_COMMAND", "/inc")
     message = (
         f"{captain_mention}It's been {days} business days since {anchor_label}. "
@@ -286,7 +295,9 @@ def send_stale_incident_nudges() -> None:
         if incident.nudges_snoozed_until and incident.nudges_snoozed_until > now:
             continue
 
-        status_since = _last_status_change(incident).astimezone(tz)
+        status_since = (
+            _last_status_change(incident) or incident.created_at
+        ).astimezone(tz)
         if status_since > stale_cutoff:
             continue
 
