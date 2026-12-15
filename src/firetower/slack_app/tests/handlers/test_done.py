@@ -18,9 +18,11 @@ from .conftest import CHANNEL_ID
 class TestDoneCommand:
     @patch("firetower.incidents.serializers.on_incident_updated")
     @patch("firetower.slack_app.bolt.statsd")
+    @patch("firetower.slack_app.bolt.close_old_connections")
     def test_done_closes_postmortem_and_records_actor(
-        self, mock_statsd, mock_hook, incident, user
+        self, _mock_close, mock_statsd, mock_hook, incident, user, settings
     ):
+        settings.HOOKS_ENABLED = True
         incident.status = IncidentStatus.POSTMORTEM
         incident.severity = IncidentSeverity.P1
         incident.save(update_fields=["status", "severity"])
@@ -49,6 +51,10 @@ class TestDoneCommand:
         )
         assert event.actor == user
         assert event.payload == {"old": "Postmortem", "new": "Done"}
+        mock_hook.assert_called_once()
+        assert mock_hook.call_args.args[0] == incident
+        assert mock_hook.call_args.kwargs["old_status"] == IncidentStatus.POSTMORTEM
+        assert mock_hook.call_args.kwargs["actor"] == user
 
     @pytest.mark.parametrize(
         "status",
