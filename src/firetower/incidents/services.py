@@ -334,6 +334,14 @@ def sync_action_items_from_linear(
         stats.errors.append(error_msg)
         return stats
 
+    return reconcile_action_items(incident, children, linear_service)
+
+
+def reconcile_action_items(
+    incident: Incident, children: list[dict], linear_service: LinearService
+) -> ActionItemsSyncStats:
+    """Apply a complete set of Linear children to the incident."""
+    stats = ActionItemsSyncStats()
     all_issues: dict[str, dict] = {}
     for issue in children:
         all_issues[issue["id"]] = issue
