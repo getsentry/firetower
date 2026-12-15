@@ -154,6 +154,32 @@ def _errors_are_not_found(errors: Any) -> bool:
     return all(_error_is_not_found(err) for err in errors)
 
 
+def _complete_connection_data(response: dict, field: str) -> dict | None:
+    """Keep sibling nodes only when every GraphQL error names a specific node."""
+    data = response.get("data")
+    connection = data.get(field) if isinstance(data, dict) else None
+    nodes = connection.get("nodes") if isinstance(connection, dict) else None
+    errors = response.get("errors")
+    if not isinstance(nodes, list) or not isinstance(errors, list) or not errors:
+        return None
+
+    failed_indices = set()
+    for error in errors:
+        path = error.get("path") if isinstance(error, dict) else None
+        if not isinstance(path, list) or len(path) < 3 or path[:2] != [field, "nodes"]:
+            return None
+        index = path[2]
+        if type(index) is not int or not 0 <= index < len(nodes):
+            return None
+        failed_indices.add(index)
+
+    return {
+        field: {
+            "nodes": [node for i, node in enumerate(nodes) if i not in failed_indices]
+        }
+    }
+
+
 def parse_project_number(identifier: str) -> int | None:
     """Return the integer N when ``identifier`` is exactly
     ``f"{settings.PROJECT_KEY}-<digits>"`` (e.g. ``"INC-2353"`` -> ``2353``),
@@ -284,6 +310,7 @@ class LinearService:
         *,
         raise_on_error: bool = False,
         not_found_is_empty: bool = False,
+        partial_connection: str | None = None,
     ) -> dict | None:
         access_token = self._get_access_token()
         if not access_token:
@@ -376,6 +403,10 @@ class LinearService:
                         _summarize_graphql_errors(data["errors"]),
                         extra={"errors": data["errors"]},
                     )
+                    if partial_connection is not None:
+                        partial = _complete_connection_data(data, partial_connection)
+                        if partial is not None:
+                            return partial
                     self._raise_if_requested(
                         "Linear GraphQL response contained errors",
                         raise_on_error=raise_on_error,
@@ -823,7 +854,11 @@ class LinearService:
             }}
         }}
         """
-        data = self._graphql(query, {"issueIds": issue_ids, "count": len(issue_ids)})
+        data = self._graphql(
+            query,
+            {"issueIds": issue_ids, "count": len(issue_ids)},
+            partial_connection="issues",
+        )
         parents = ((data or {}).get("issues") or {}).get("nodes") or []
         requested = set(issue_ids)
         complete = {}

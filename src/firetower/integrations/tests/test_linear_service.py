@@ -1019,6 +1019,74 @@ class TestGetChildIssuesBatch:
         with patch.object(linear_service, "_graphql", return_value=None):
             assert linear_service.get_child_issues_batch(["a", "b"]) == {}
 
+    @pytest.mark.parametrize(
+        ("extra_error", "expected"),
+        [
+            ([], {"healthy": []}),
+            ([{"message": "Unscoped error"}], {}),
+            ([{"message": "Connection error", "path": ["issues"]}], {}),
+            ([{"message": "Invalid index", "path": ["issues", "nodes", 2]}], {}),
+        ],
+    )
+    def test_only_uses_complete_siblings_when_errors_are_scoped(
+        self, linear_service, extra_error, expected
+    ):
+        response = MagicMock(status_code=200, ok=True)
+        response.json.return_value = {
+            "data": {
+                "issues": {
+                    "nodes": [
+                        {
+                            "id": issue_id,
+                            "identifier": f"INC-{i}",
+                            "children": {
+                                "nodes": [],
+                                "pageInfo": {"hasNextPage": False},
+                            },
+                        }
+                        for i, issue_id in enumerate(["incomplete", "healthy"], start=1)
+                    ],
+                }
+            },
+            "errors": [
+                {
+                    "message": "Incomplete child list",
+                    "path": ["issues", "nodes", 0, "children"],
+                },
+                *extra_error,
+            ],
+        }
+        with (
+            patch.object(
+                linear_service, "_get_access_token", return_value="test-token"
+            ),
+            patch.object(
+                linear_service, "_make_graphql_request", return_value=response
+            ) as request,
+        ):
+            assert (
+                linear_service.get_child_issues_batch(["incomplete", "healthy"])
+                == expected
+            )
+
+        request.assert_called_once()
+
+    def test_rate_limited_batch_does_not_fall_back_to_single_reads(
+        self, linear_service
+    ):
+        response = MagicMock(status_code=429, ok=False, text="Rate limited")
+        with (
+            patch.object(
+                linear_service, "_get_access_token", return_value="test-token"
+            ),
+            patch.object(
+                linear_service, "_make_graphql_request", return_value=response
+            ) as request,
+        ):
+            assert linear_service.get_child_issues_batch(["a", "b"]) == {}
+
+        request.assert_called_once()
+
 
 class TestGetUserByEmail:
     def test_returns_user_when_found(self, linear_service):
