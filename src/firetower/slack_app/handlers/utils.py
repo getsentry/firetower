@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any
 
 from django.conf import settings
@@ -65,10 +66,13 @@ def _resolve_tag_values(
 
 
 def get_incident_from_channel(channel_id: str) -> Incident | None:
+    if not channel_id:
+        return None
+    channel_path = rf"^https?://[^/?#]+/archives/{re.escape(channel_id)}([/?]|$)"
     link = (
         ExternalLink.objects.filter(
             type__in=[ExternalLinkType.SLACK, ExternalLinkType.SLACK_STATUS],
-            url__endswith=f"/archives/{channel_id}",
+            url__regex=channel_path,
         )
         .select_related("incident")
         .first()
