@@ -91,12 +91,13 @@ class TestSendStaleIncidentNudges:
         status: str = IncidentStatus.ACTIVE,
         created_at: datetime = NOW - timedelta(days=7),
         status_changed_at: datetime | None = None,
+        severity: str = IncidentSeverity.P3,
         **kwargs,
     ) -> Incident:
         incident = Incident.objects.create(
             title="Test Incident",
             status=status,
-            severity=IncidentSeverity.P3,
+            severity=severity,
             **kwargs,
         )
         Incident.objects.filter(pk=incident.pk).update(created_at=created_at)
@@ -304,14 +305,16 @@ class TestSendStaleIncidentNudges:
         self._run(now=NOW + timedelta(days=1, hours=1))
         slack.post_message.assert_called_once()
 
+    @pytest.mark.parametrize("severity", [IncidentSeverity.P0, IncidentSeverity.P1])
     def test_sends_each_postmortem_reminder_once_from_latest_mitigated_event(
-        self, slack
+        self, slack, severity
     ):
         captain = self._make_captain()
         first_reminder = NOW + timedelta(days=7)
         deadline = NOW + timedelta(days=14)
         incident = self._make_incident(
             status=IncidentStatus.POSTMORTEM,
+            severity=severity,
             created_at=NOW - timedelta(days=14),
             time_mitigated=NOW - timedelta(days=13),
             status_changed_at=NOW + timedelta(days=2),
@@ -372,6 +375,7 @@ class TestSendStaleIncidentNudges:
     def test_postmortem_reminder_falls_back_to_postmortem_event(self, slack):
         self._make_incident(
             status=IncidentStatus.POSTMORTEM,
+            severity=IncidentSeverity.P1,
             time_mitigated=NOW - timedelta(days=21),
             status_changed_at=NOW,
         )
@@ -387,7 +391,9 @@ class TestSendStaleIncidentNudges:
         )
 
     def test_postmortem_reminder_without_status_events_uses_creation_time(self, slack):
-        self._make_incident(status=IncidentStatus.POSTMORTEM)
+        self._make_incident(
+            status=IncidentStatus.POSTMORTEM, severity=IncidentSeverity.P1
+        )
 
         self._run()
 
@@ -398,7 +404,9 @@ class TestSendStaleIncidentNudges:
         self, slack
     ):
         incident = self._make_incident(
-            status=IncidentStatus.POSTMORTEM, created_at=NOW - timedelta(days=22)
+            status=IncidentStatus.POSTMORTEM,
+            severity=IncidentSeverity.P1,
+            created_at=NOW - timedelta(days=22),
         )
         record_status_changed(
             incident,
@@ -422,9 +430,27 @@ class TestSendStaleIncidentNudges:
         incident.refresh_from_db()
         assert incident.postmortem_reminder_days_sent == 10
 
+    @pytest.mark.parametrize(
+        "severity", [IncidentSeverity.P2, IncidentSeverity.P3, IncidentSeverity.P4]
+    )
+    def test_skips_postmortem_reminders_for_lower_severity(self, slack, severity):
+        self._make_incident(
+            status=IncidentStatus.POSTMORTEM,
+            severity=severity,
+            status_changed_at=NOW - timedelta(days=21),
+        )
+
+        self._run()
+
+        slack.post_message.assert_not_called()
+
     @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
     def test_skips_closed_incidents(self, slack, status):
-        self._make_incident(status=status, created_at=NOW - timedelta(days=21))
+        self._make_incident(
+            status=status,
+            severity=IncidentSeverity.P1,
+            created_at=NOW - timedelta(days=21),
+        )
 
         self._run()
 
@@ -435,7 +461,10 @@ class TestSendStaleIncidentNudges:
     )
     def test_skips_private_incident(self, slack, status):
         self._make_incident(
-            status=status, is_private=True, created_at=NOW - timedelta(days=21)
+            status=status,
+            severity=IncidentSeverity.P1,
+            is_private=True,
+            created_at=NOW - timedelta(days=21),
         )
 
         self._run()
@@ -517,7 +546,11 @@ class TestSendStaleIncidentNudges:
         "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
     )
     def test_disabled_by_default(self, slack, status):
-        self._make_incident(status=status, created_at=NOW - timedelta(days=21))
+        self._make_incident(
+            status=status,
+            severity=IncidentSeverity.P1,
+            created_at=NOW - timedelta(days=21),
+        )
 
         with patch.dict(settings.SLACK, {"STALE_INCIDENT_NUDGES_ENABLED": False}):
             self._run()

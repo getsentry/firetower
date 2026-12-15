@@ -4,12 +4,14 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from firetower.incidents.hooks import get_slack_user_id
 from firetower.incidents.models import (
     ExternalLinkType,
     Incident,
+    IncidentSeverity,
     IncidentStatus,
     TimelineEventType,
 )
@@ -245,29 +247,23 @@ def send_stale_incident_nudges() -> None:
     Each incident gets at most one nudge every NUDGE_EVERY_BUSINESS_DAYS, and
     none while `nudges_snoozed_until` is in the future. Runs hourly. Nudges
     only go out on the captain's weekdays, and business days are counted in
-    their timezone. Postmortem reminders use the same weekdays but do not
-    depend on Slack activity.
+    their timezone. P0/P1 Postmortem reminders use the same weekdays but
+    do not depend on Slack activity.
     """
     if not settings.SLACK.get("STALE_INCIDENT_NUDGES_ENABLED"):
         return
 
     now = timezone.now()
     slack = SlackService()
-    incidents = (
-        Incident.objects.filter(
-            status__in=[
-                IncidentStatus.ACTIVE,
-                IncidentStatus.MITIGATED,
-                IncidentStatus.POSTMORTEM,
-            ],
-            is_private=False,
-        )
-        .exclude(
+    incidents = Incident.objects.filter(
+        Q(status__in=[IncidentStatus.ACTIVE, IncidentStatus.MITIGATED])
+        | Q(
             status=IncidentStatus.POSTMORTEM,
-            postmortem_reminder_days_sent__gte=POSTMORTEM_DEADLINE_DAYS,
-        )
-        .select_related("captain__userprofile")
-    )
+            severity__in=[IncidentSeverity.P0, IncidentSeverity.P1],
+            postmortem_reminder_days_sent__lt=POSTMORTEM_DEADLINE_DAYS,
+        ),
+        is_private=False,
+    ).select_related("captain__userprofile")
 
     for incident in incidents:
         captain_slack_id = (
