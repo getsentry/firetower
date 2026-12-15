@@ -3,8 +3,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.db import OperationalError
 
-from firetower.incidents.models import IncidentSeverity, IncidentStatus, Tag, TagType
+from firetower.incidents.models import (
+    Incident,
+    IncidentSeverity,
+    IncidentStatus,
+    Tag,
+    TagType,
+    TimelineEventType,
+)
 from firetower.slack_app.handlers.resolved import (
+    POSTMORTEM_DONE_CALLBACK_ID,
+    RESOLVED_CALLBACK_ID,
     _build_resolved_modal,
     handle_resolved_command,
     handle_resolved_submission,
@@ -23,6 +32,7 @@ def _make_resolved_view(
     service_tier="T1",
     affected_service_tags=("api-server",),
     affected_region_tags=("us-east-1",),
+    callback_id=RESOLVED_CALLBACK_ID,
 ):
     def _options(values):
         return [{"value": v} for v in values]
@@ -56,13 +66,29 @@ def _make_resolved_view(
         }
     else:
         state_values["service_tier_block"] = {"service_tier_select": {}}
-    return {"private_metadata": CHANNEL_ID, "state": {"values": state_values}}
+    return {
+        "callback_id": callback_id,
+        "private_metadata": CHANNEL_ID,
+        "state": {"values": state_values},
+    }
 
 
 @pytest.mark.django_db
 class TestResolvedCommand:
+    @pytest.mark.parametrize(
+        ("status", "callback_id", "submit_text"),
+        [
+            (IncidentStatus.ACTIVE, RESOLVED_CALLBACK_ID, "Submit"),
+            (IncidentStatus.MITIGATED, RESOLVED_CALLBACK_ID, "Submit"),
+            (IncidentStatus.POSTMORTEM, POSTMORTEM_DONE_CALLBACK_ID, "Mark Done"),
+        ],
+    )
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_opens_modal(self, mock_get_bolt_app, incident):
+    def test_opens_editable_modal_for_status(
+        self, mock_get_bolt_app, incident, status, callback_id, submit_text
+    ):
+        incident.status = status
+        incident.save(update_fields=["status"])
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID, "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -73,7 +99,33 @@ class TestResolvedCommand:
         ack.assert_called_once()
         mock_get_bolt_app.return_value.client.views_open.assert_called_once()
         view = mock_get_bolt_app.return_value.client.views_open.call_args[1]["view"]
-        assert view["callback_id"] == "resolved_incident_modal"
+        assert view["callback_id"] == callback_id
+        assert view["submit"]["text"] == submit_text
+        title = next(b for b in view["blocks"] if b.get("block_id") == "title_block")
+        assert title["element"]["initial_value"] == incident.title
+        incident.refresh_from_db()
+        assert incident.status == status
+
+    @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
+    @patch("firetower.slack_app.bolt.get_bolt_app")
+    def test_closed_incident_does_not_open_modal(
+        self, mock_get_bolt_app, incident, status
+    ):
+        incident.status = status
+        incident.save(update_fields=["status"])
+        respond = MagicMock()
+
+        handle_resolved_command(
+            MagicMock(),
+            {"channel_id": CHANNEL_ID, "trigger_id": "T12345"},
+            {"command": "/inc"},
+            respond,
+        )
+
+        mock_get_bolt_app.return_value.client.views_open.assert_not_called()
+        respond.assert_called_once_with(
+            f"{incident.incident_number} is already {status}."
+        )
 
     def test_no_incident_responds_error(self, db):
         ack = MagicMock()
@@ -189,6 +241,9 @@ def affected_region_tag(db):
 
 @pytest.mark.django_db
 class TestResolvedSubmission:
+    @pytest.mark.parametrize(
+        "status", [IncidentStatus.ACTIVE, IncidentStatus.MITIGATED]
+    )
     @patch("firetower.incidents.serializers.on_incident_updated")
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_p1_goes_to_postmortem(
@@ -200,7 +255,10 @@ class TestResolvedSubmission:
         impact_type_tag,
         affected_service_tag,
         affected_region_tag,
+        status,
     ):
+        incident.status = status
+        incident.save(update_fields=["status"])
         mock_get_user.return_value = user
         ack = MagicMock()
         client = MagicMock()
@@ -266,6 +324,102 @@ class TestResolvedSubmission:
         assert incident.description == "Updated desc"
         assert incident.impact_summary == "Updated impact"
         assert incident.service_tier == "T1"
+
+    @pytest.mark.usefixtures(
+        "impact_type_tag", "affected_service_tag", "affected_region_tag"
+    )
+    @patch("firetower.incidents.serializers.on_incident_updated")
+    def test_postmortem_goes_to_done_and_saves_edits(
+        self, mock_hook, incident, user, settings
+    ):
+        settings.HOOKS_ENABLED = True
+        incident.status = IncidentStatus.POSTMORTEM
+        incident.severity = IncidentSeverity.P1
+        incident.save(update_fields=["status", "severity"])
+        ack = MagicMock()
+        client = MagicMock()
+        view = _make_resolved_view(
+            callback_id=POSTMORTEM_DONE_CALLBACK_ID,
+            severity="P0",
+            title="Postmortem title",
+        )
+
+        handle_resolved_submission(ack, {"user": {"id": "U_CAPTAIN"}}, view, client)
+
+        ack.assert_called_once_with()
+        incident.refresh_from_db()
+        assert incident.status == IncidentStatus.DONE
+        assert incident.severity == IncidentSeverity.P0
+        assert incident.title == "Postmortem title"
+        assert incident.description == "Updated desc"
+        assert incident.impact_type_tag_names == ["Degraded Service"]
+        event = incident.timeline_events.get(
+            event_type=TimelineEventType.STATUS_CHANGED
+        )
+        assert event.actor == user
+        assert event.payload == {"old": "Postmortem", "new": "Done"}
+        mock_hook.assert_called_once()
+        assert mock_hook.call_args.args[0] == incident
+        assert mock_hook.call_args.kwargs["old_status"] == IncidentStatus.POSTMORTEM
+        assert mock_hook.call_args.kwargs["actor"] == user
+        client.chat_postMessage.assert_called_once()
+        assert "marked as Done" in client.chat_postMessage.call_args.kwargs["text"]
+
+    @pytest.mark.parametrize(
+        ("callback_id", "status"),
+        [
+            (RESOLVED_CALLBACK_ID, IncidentStatus.POSTMORTEM),
+            (POSTMORTEM_DONE_CALLBACK_ID, IncidentStatus.ACTIVE),
+            (POSTMORTEM_DONE_CALLBACK_ID, IncidentStatus.DONE),
+        ],
+    )
+    def test_rejects_stale_modal_for_other_status(self, incident, callback_id, status):
+        incident.status = status
+        incident.save(update_fields=["status"])
+        client = MagicMock()
+        view = _make_resolved_view(callback_id=callback_id)
+
+        handle_resolved_submission(
+            MagicMock(), {"user": {"id": "U_CAPTAIN"}}, view, client
+        )
+
+        incident.refresh_from_db()
+        assert incident.status == status
+        assert not incident.timeline_events.exists()
+        client.chat_postMessage.assert_not_called()
+        assert (
+            f"The incident is now {status}"
+            in client.chat_postEphemeral.call_args.kwargs["text"]
+        )
+
+    @pytest.mark.usefixtures(
+        "impact_type_tag", "affected_service_tag", "affected_region_tag"
+    )
+    def test_done_does_not_close_an_incident_reopened_during_submission(
+        self, incident, user
+    ):
+        incident.status = IncidentStatus.POSTMORTEM
+        incident.save(update_fields=["status"])
+        client = MagicMock()
+        view = _make_resolved_view(callback_id=POSTMORTEM_DONE_CALLBACK_ID)
+
+        def reopen_and_get_user(_slack_id):
+            Incident.objects.filter(pk=incident.pk).update(status=IncidentStatus.ACTIVE)
+            return user
+
+        with patch(
+            "firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id",
+            side_effect=reopen_and_get_user,
+        ):
+            handle_resolved_submission(
+                MagicMock(), {"user": {"id": "U_CAPTAIN"}}, view, client
+            )
+
+        incident.refresh_from_db()
+        assert incident.status == IncidentStatus.ACTIVE
+        assert not incident.timeline_events.exists()
+        client.chat_postMessage.assert_not_called()
+        client.chat_postEphemeral.assert_called_once()
 
     def test_missing_captain_returns_error(self, incident):
         ack = MagicMock()

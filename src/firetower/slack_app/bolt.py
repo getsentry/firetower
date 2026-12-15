@@ -20,7 +20,6 @@ from firetower.slack_app.handlers.captain import (
     handle_captain_command,
     handle_captain_submission,
 )
-from firetower.slack_app.handlers.done import handle_done_command
 from firetower.slack_app.handlers.dumpslack import handle_dumpslack_command
 from firetower.slack_app.handlers.help import handle_help_command
 from firetower.slack_app.handlers.list_incidents import handle_list_command
@@ -36,6 +35,8 @@ from firetower.slack_app.handlers.new_incident import (
 )
 from firetower.slack_app.handlers.reopen import handle_reopen_command
 from firetower.slack_app.handlers.resolved import (
+    POSTMORTEM_DONE_CALLBACK_ID,
+    RESOLVED_CALLBACK_ID,
     handle_resolved_command,
     handle_resolved_submission,
 )
@@ -157,10 +158,8 @@ def handle_command(
             handle_help_command(ack, command, respond)
         elif subcommand in ("mitigated", "mit", "mitigate"):
             handle_mitigated_command(ack, body, command, respond)
-        elif subcommand in ("resolved", "fixed", "resolve"):
+        elif subcommand in ("resolved", "fixed", "resolve", "done"):
             handle_resolved_command(ack, body, command, respond)
-        elif subcommand == "done":
-            handle_done_command(ack, body, command, respond)
         elif subcommand == "reopen":
             handle_reopen_command(ack, body, command, respond)
         elif subcommand == "cancel":
@@ -276,9 +275,8 @@ def _register_views(app: App) -> None:
     app.view("cancel_incident_modal")(
         _with_metrics("cancel_incident_modal")(handle_cancel_submission)
     )
-    app.view("resolved_incident_modal")(
-        _with_metrics("resolved_incident_modal")(handle_resolved_submission)
-    )
+    for callback_id in (RESOLVED_CALLBACK_ID, POSTMORTEM_DONE_CALLBACK_ID):
+        app.view(callback_id)(_with_metrics(callback_id)(handle_resolved_submission))
     app.view("captain_incident_modal")(
         _with_metrics("captain_incident_modal")(handle_captain_submission)
     )
