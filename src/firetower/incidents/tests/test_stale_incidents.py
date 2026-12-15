@@ -1,9 +1,12 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import connection
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import (
@@ -15,6 +18,7 @@ from firetower.incidents.models import (
 )
 from firetower.incidents.tasks import send_stale_incident_nudges
 from firetower.incidents.tasks.stale_incidents import (
+    _send_postmortem_reminder,
     count_business_days,
     subtract_business_days,
 )
@@ -429,6 +433,119 @@ class TestSendStaleIncidentNudges:
             assert "should have happened by now" in call.args[1]
         incident.refresh_from_db()
         assert incident.postmortem_reminder_days_sent == 10
+
+    @pytest.mark.parametrize("mitigate_again", [True, False])
+    def test_reopened_postmortem_starts_new_reminder_cycle(self, slack, mitigate_again):
+        postmortem_at = NOW - timedelta(days=13)
+        incident = self._make_incident(
+            status=IncidentStatus.POSTMORTEM,
+            severity=IncidentSeverity.P1,
+            created_at=NOW - timedelta(days=21),
+            status_changed_at=postmortem_at,
+        )
+        mitigated_at = NOW - timedelta(days=15)
+        record_status_changed(
+            incident,
+            IncidentStatus.ACTIVE,
+            IncidentStatus.MITIGATED,
+            occurred_at=mitigated_at,
+        )
+        self._run()
+        slack.post_message.assert_called_once()
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_anchor == mitigated_at
+        assert incident.postmortem_reminder_days_sent == 10
+
+        record_status_changed(
+            incident,
+            IncidentStatus.POSTMORTEM,
+            IncidentStatus.ACTIVE,
+            occurred_at=NOW + timedelta(days=1),
+        )
+        new_postmortem_at = NOW + timedelta(days=5)
+        new_anchor = new_postmortem_at
+        prior_status = IncidentStatus.ACTIVE
+        if mitigate_again:
+            new_anchor = NOW + timedelta(days=2)
+            record_status_changed(
+                incident,
+                IncidentStatus.ACTIVE,
+                IncidentStatus.MITIGATED,
+                occurred_at=new_anchor,
+            )
+            prior_status = IncidentStatus.MITIGATED
+        record_status_changed(
+            incident,
+            prior_status,
+            IncidentStatus.POSTMORTEM,
+            occurred_at=new_postmortem_at,
+        )
+
+        self._run(now=new_postmortem_at)
+        slack.post_message.assert_called_once()
+        self._run(now=new_anchor + timedelta(days=7))
+        self._run(now=new_anchor + timedelta(days=14))
+        assert slack.post_message.call_count == 3
+        assert "5 business days" in slack.post_message.call_args_list[1].args[1]
+        assert "10 business days" in slack.post_message.call_args_list[2].args[1]
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_anchor == new_anchor
+        assert incident.postmortem_reminder_days_sent == 10
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"status": IncidentStatus.DONE},
+            {"severity": IncidentSeverity.P2},
+            {"is_private": True},
+        ],
+    )
+    def test_postmortem_send_rechecks_eligibility_from_database(self, slack, changes):
+        incident = self._make_incident(
+            status=IncidentStatus.POSTMORTEM, severity=IncidentSeverity.P1
+        )
+        Incident.objects.filter(pk=incident.pk).update(**changes)
+
+        _send_postmortem_reminder(slack, incident, None, NOW)
+
+        slack.post_message.assert_not_called()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_overlapping_postmortem_sends_post_once(self, slack):
+        if not connection.features.has_select_for_update_skip_locked:
+            pytest.skip("Requires SELECT FOR UPDATE SKIP LOCKED")
+
+        incident = self._make_incident(
+            status=IncidentStatus.POSTMORTEM, severity=IncidentSeverity.P1
+        )
+        posting = Event()
+        finish_posting = Event()
+
+        def post_message(_channel, _message):
+            posting.set()
+            assert finish_posting.wait(timeout=10)
+            return "1234.5678"
+
+        def send_from_other_connection():
+            try:
+                _send_postmortem_reminder(slack, incident, None, NOW)
+            finally:
+                connection.close()
+
+        slack.post_message.side_effect = post_message
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            first_send = executor.submit(send_from_other_connection)
+            try:
+                assert posting.wait(timeout=10)
+                _send_postmortem_reminder(slack, incident, None, NOW)
+                slack.post_message.assert_called_once()
+            finally:
+                finish_posting.set()
+            first_send.result(timeout=10)
+
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_anchor == incident.created_at
+        assert incident.postmortem_reminder_days_sent == 5
 
     @pytest.mark.parametrize(
         "severity", [IncidentSeverity.P2, IncidentSeverity.P3, IncidentSeverity.P4]

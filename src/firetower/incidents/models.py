@@ -234,6 +234,7 @@ class Incident(models.Model):
     time_recovered = models.DateTimeField(null=True, blank=True)
     last_nudge_at = models.DateTimeField(null=True, blank=True)
     nudges_snoozed_until = models.DateTimeField(null=True, blank=True)
+    postmortem_reminder_anchor = models.DateTimeField(null=True, blank=True)
     postmortem_reminder_days_sent = models.PositiveSmallIntegerField(
         default=0, db_default=0
     )

@@ -4,6 +4,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -25,6 +26,7 @@ QUIET_CHANNEL_BUSINESS_DAYS = 1
 NUDGE_EVERY_BUSINESS_DAYS = 3
 POSTMORTEM_FIRST_REMINDER_DAYS = 5
 POSTMORTEM_DEADLINE_DAYS = 10
+POSTMORTEM_SEVERITIES = (IncidentSeverity.P0, IncidentSeverity.P1)
 
 HUMAN_MESSAGE_SUBTYPES = {None, "thread_broadcast", "file_share"}
 
@@ -171,27 +173,48 @@ def _incident_channel_id(slack: SlackService, incident: Incident) -> str | None:
     return slack.parse_channel_id_from_url(slack_link.url) if slack_link else None
 
 
+def _postmortem_anchor(incident: Incident) -> tuple[datetime, str]:
+    mitigated_at = _last_status_change(incident, to_status=IncidentStatus.MITIGATED)
+    if mitigated_at is not None:
+        reopened_at = _last_status_change(incident, to_status=IncidentStatus.ACTIVE)
+        if reopened_at is None or mitigated_at >= reopened_at:
+            return mitigated_at, "this incident was marked Mitigated"
+    postmortem_at = _last_status_change(incident, to_status=IncidentStatus.POSTMORTEM)
+    if postmortem_at is not None:
+        return postmortem_at, "this incident entered Postmortem"
+    return incident.created_at, "this incident was created"
+
+
+@transaction.atomic
 def _send_postmortem_reminder(
     slack: SlackService,
     incident: Incident,
     captain_slack_id: str | None,
     local_now: datetime,
 ) -> None:
-    """Send only the latest applicable reminder when both thresholds have passed."""
-    mitigated_at = _last_status_change(incident, to_status=IncidentStatus.MITIGATED)
-    if mitigated_at is not None:
-        anchor = mitigated_at
-        anchor_label = "this incident was marked Mitigated"
-    else:
-        postmortem_at = _last_status_change(
-            incident, to_status=IncidentStatus.POSTMORTEM
+    """Lock the incident through the send so workers and status changes cannot race."""
+    current = (
+        Incident.objects.select_for_update(skip_locked=True)
+        .filter(
+            pk=incident.pk,
+            status=IncidentStatus.POSTMORTEM,
+            severity__in=POSTMORTEM_SEVERITIES,
+            is_private=False,
+            captain_id=incident.captain_id,
         )
-        anchor = postmortem_at or incident.created_at
-        anchor_label = (
-            "this incident entered Postmortem"
-            if postmortem_at is not None
-            else "this incident was created"
-        )
+        .first()
+    )
+    if current is None:
+        return
+
+    anchor, anchor_label = _postmortem_anchor(current)
+    sent = (
+        current.postmortem_reminder_days_sent
+        if current.postmortem_reminder_anchor == anchor
+        else 0
+    )
+    if sent >= POSTMORTEM_DEADLINE_DAYS:
+        return
     days = count_business_days(anchor.astimezone(local_now.tzinfo), local_now)
 
     if days >= POSTMORTEM_DEADLINE_DAYS:
@@ -206,10 +229,10 @@ def _send_postmortem_reminder(
     else:
         return
 
-    if incident.postmortem_reminder_days_sent >= milestone:
+    if sent >= milestone:
         return
 
-    channel_id = _incident_channel_id(slack, incident)
+    channel_id = _incident_channel_id(slack, current)
     if not channel_id:
         return
 
@@ -222,17 +245,17 @@ def _send_postmortem_reminder(
     )
     if slack.post_message(channel_id, message) is None:
         logger.info(
-            "Failed to post postmortem reminder for %s", incident.incident_number
+            "Failed to post postmortem reminder for %s", current.incident_number
         )
         return
 
-    Incident.objects.filter(pk=incident.pk).update(
-        postmortem_reminder_days_sent=milestone
+    Incident.objects.filter(pk=current.pk).update(
+        postmortem_reminder_anchor=anchor, postmortem_reminder_days_sent=milestone
     )
     logger.info(
         "Posted %s-business-day postmortem reminder for %s",
         milestone,
-        incident.incident_number,
+        current.incident_number,
     )
 
 
@@ -259,8 +282,7 @@ def send_stale_incident_nudges() -> None:
         Q(status__in=[IncidentStatus.ACTIVE, IncidentStatus.MITIGATED])
         | Q(
             status=IncidentStatus.POSTMORTEM,
-            severity__in=[IncidentSeverity.P0, IncidentSeverity.P1],
-            postmortem_reminder_days_sent__lt=POSTMORTEM_DEADLINE_DAYS,
+            severity__in=POSTMORTEM_SEVERITIES,
         ),
         is_private=False,
     ).select_related("captain__userprofile")
