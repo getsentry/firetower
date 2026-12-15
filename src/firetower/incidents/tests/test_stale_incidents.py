@@ -310,16 +310,100 @@ class TestSendStaleIncidentNudges:
         self._run(now=NOW + timedelta(days=1, hours=1))
         slack.post_message.assert_called_once()
 
-    @pytest.mark.parametrize("status", [IncidentStatus.POSTMORTEM, IncidentStatus.DONE])
-    def test_skips_closed_and_postmortem_incidents(self, slack, status):
-        self._make_incident(status=status)
+    def test_sends_each_postmortem_reminder_once_from_mitigation(self, slack):
+        captain = self._make_captain()
+        first_reminder = NOW + timedelta(days=7)
+        deadline = NOW + timedelta(days=14)
+        incident = self._make_incident(
+            status=IncidentStatus.POSTMORTEM,
+            time_mitigated=NOW,
+            status_changed_at=NOW + timedelta(days=2),
+            captain=captain,
+            last_nudge_at=first_reminder - timedelta(hours=1),
+        )
+
+        self._run(now=first_reminder - timedelta(seconds=1))
+        slack.post_message.assert_not_called()
+
+        with patch.dict(settings.SLACK, {"SLASH_COMMAND": "/testinc"}):
+            self._run(now=first_reminder)
+        slack.post_message.assert_called_once()
+        channel, message = slack.post_message.call_args.args
+        assert channel == CHANNEL_ID
+        assert message.startswith("<@UCAPTAIN> It's been 5 business days")
+        assert "since this incident was mitigated" in message
+        assert "run the postmortem by the end of the second week" in message
+        assert "run `/testinc done`" in message
+
+        self._run(now=first_reminder + timedelta(hours=1))
+        self._run(now=deadline - timedelta(seconds=1))
+        slack.post_message.assert_called_once()
+
+        with patch.dict(settings.SLACK, {"SLASH_COMMAND": "/inc"}):
+            self._run(now=deadline)
+            self._run(now=deadline + timedelta(days=7))
+        assert slack.post_message.call_count == 2
+        message = slack.post_message.call_args.args[1]
+        assert "10 business days" in message
+        assert "should have happened by now" in message
+        assert "get it scheduled ASAP" in message
+        assert "run `/inc done`" in message
+        slack.get_channel_history.assert_not_called()
+        slack.get_thread_replies.assert_not_called()
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_days_sent == 10
+        assert incident.last_nudge_at == first_reminder - timedelta(hours=1)
+
+    def test_postmortem_reminder_falls_back_to_status_change(self, slack):
+        self._make_incident(status=IncidentStatus.POSTMORTEM, status_changed_at=NOW)
+
+        self._run(now=NOW + timedelta(days=6))
+        slack.post_message.assert_not_called()
+
+        self._run(now=NOW + timedelta(days=7))
+        slack.post_message.assert_called_once()
+        assert (
+            "since this incident entered Postmortem"
+            in slack.post_message.call_args.args[1]
+        )
+
+    def test_postmortem_overdue_sends_only_latest_reminder_and_retries_failure(
+        self, slack
+    ):
+        incident = self._make_incident(
+            status=IncidentStatus.POSTMORTEM, time_mitigated=NOW - timedelta(days=21)
+        )
+        slack.post_message.return_value = None
+
+        self._run()
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_days_sent == 0
+
+        slack.post_message.return_value = "1234.5678"
+        self._run(now=NOW + timedelta(hours=1))
+        self._run(now=NOW + timedelta(hours=2))
+
+        assert slack.post_message.call_count == 2
+        for call in slack.post_message.call_args_list:
+            assert "should have happened by now" in call.args[1]
+        incident.refresh_from_db()
+        assert incident.postmortem_reminder_days_sent == 10
+
+    @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
+    def test_skips_closed_incidents(self, slack, status):
+        self._make_incident(status=status, time_mitigated=NOW - timedelta(days=21))
 
         self._run()
 
         slack.post_message.assert_not_called()
 
-    def test_skips_private_incident(self, slack):
-        self._make_incident(is_private=True)
+    @pytest.mark.parametrize(
+        "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
+    )
+    def test_skips_private_incident(self, slack, status):
+        self._make_incident(
+            status=status, is_private=True, time_mitigated=NOW - timedelta(days=21)
+        )
 
         self._run()
 
@@ -396,8 +480,11 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_not_called()
 
-    def test_disabled_by_default(self, slack):
-        self._make_incident()
+    @pytest.mark.parametrize(
+        "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
+    )
+    def test_disabled_by_default(self, slack, status):
+        self._make_incident(status=status, time_mitigated=NOW - timedelta(days=21))
 
         with patch.dict(settings.SLACK, {"STALE_INCIDENT_NUDGES_ENABLED": False}):
             self._run()

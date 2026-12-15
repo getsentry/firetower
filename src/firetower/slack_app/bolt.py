@@ -20,6 +20,7 @@ from firetower.slack_app.handlers.captain import (
     handle_captain_command,
     handle_captain_submission,
 )
+from firetower.slack_app.handlers.done import handle_done_command
 from firetower.slack_app.handlers.dumpslack import handle_dumpslack_command
 from firetower.slack_app.handlers.help import handle_help_command
 from firetower.slack_app.handlers.list_incidents import handle_list_command
@@ -72,6 +73,7 @@ KNOWN_SUBCOMMANDS = {
     "resolve",
     "resolved",
     "fixed",
+    "done",
     "reopen",
     "cancel",
     "list",
@@ -157,6 +159,8 @@ def handle_command(
             handle_mitigated_command(ack, body, command, respond)
         elif subcommand in ("resolved", "fixed", "resolve"):
             handle_resolved_command(ack, body, command, respond)
+        elif subcommand == "done":
+            handle_done_command(ack, body, command, respond)
         elif subcommand == "reopen":
             handle_reopen_command(ack, body, command, respond)
         elif subcommand == "cancel":

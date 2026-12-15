@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 STALE_STATUS_BUSINESS_DAYS = 1
 QUIET_CHANNEL_BUSINESS_DAYS = 1
 NUDGE_EVERY_BUSINESS_DAYS = 3
+POSTMORTEM_FIRST_REMINDER_DAYS = 5
+POSTMORTEM_DEADLINE_DAYS = 10
 
 HUMAN_MESSAGE_SUBTYPES = {None, "thread_broadcast", "file_share"}
 
@@ -161,28 +163,102 @@ def _build_message(
     )
 
 
+def _incident_channel_id(slack: SlackService, incident: Incident) -> str | None:
+    slack_link = incident.external_links.filter(type=ExternalLinkType.SLACK).first()
+    return slack.parse_channel_id_from_url(slack_link.url) if slack_link else None
+
+
+def _send_postmortem_reminder(
+    slack: SlackService,
+    incident: Incident,
+    captain_slack_id: str | None,
+    local_now: datetime,
+) -> None:
+    """Send only the latest applicable reminder when both thresholds have passed."""
+    anchor = incident.time_mitigated or _last_status_change(incident)
+    days = count_business_days(anchor.astimezone(local_now.tzinfo), local_now)
+
+    if days >= POSTMORTEM_DEADLINE_DAYS:
+        milestone = POSTMORTEM_DEADLINE_DAYS
+        reminder = (
+            "Your postmortem should have happened by now. "
+            "If it hasn't, please get it scheduled ASAP."
+        )
+    elif days >= POSTMORTEM_FIRST_REMINDER_DAYS:
+        milestone = POSTMORTEM_FIRST_REMINDER_DAYS
+        reminder = "Please run the postmortem by the end of the second week."
+    else:
+        return
+
+    if incident.postmortem_reminder_days_sent >= milestone:
+        return
+
+    channel_id = _incident_channel_id(slack, incident)
+    if not channel_id:
+        return
+
+    captain_mention = f"<@{captain_slack_id}> " if captain_slack_id else ""
+    anchor_label = (
+        "this incident was mitigated"
+        if incident.time_mitigated
+        else "this incident entered Postmortem"
+    )
+    cmd = settings.SLACK.get("SLASH_COMMAND", "/inc")
+    message = (
+        f"{captain_mention}It's been {days} business days since {anchor_label}. "
+        f"{reminder}\n"
+        f"If the postmortem has already happened, run `{cmd} done`."
+    )
+    if slack.post_message(channel_id, message) is None:
+        logger.info(
+            "Failed to post postmortem reminder for %s", incident.incident_number
+        )
+        return
+
+    Incident.objects.filter(pk=incident.pk).update(
+        postmortem_reminder_days_sent=milestone
+    )
+    logger.info(
+        "Posted %s-business-day postmortem reminder for %s",
+        milestone,
+        incident.incident_number,
+    )
+
+
 @datadog_log
 def send_stale_incident_nudges() -> None:
-    """Nudge the captain of each Active or Mitigated incident that looks forgotten.
+    """Nudge captains about quiet incidents and upcoming or overdue postmortems.
 
-    An incident is forgotten when its status has not changed for
+    An Active or Mitigated incident is forgotten when its status has not changed for
     STALE_STATUS_BUSINESS_DAYS and nobody has posted in its channel for
     QUIET_CHANNEL_BUSINESS_DAYS. After the first nudge, the channel must stay
     quiet for NUDGE_EVERY_BUSINESS_DAYS, so an update restarts the full wait.
     Each incident gets at most one nudge every NUDGE_EVERY_BUSINESS_DAYS, and
     none while `nudges_snoozed_until` is in the future. Runs hourly. Nudges
     only go out on the captain's weekdays, and business days are counted in
-    their timezone.
+    their timezone. Postmortem reminders use the same weekdays but do not
+    depend on Slack activity.
     """
     if not settings.SLACK.get("STALE_INCIDENT_NUDGES_ENABLED"):
         return
 
     now = timezone.now()
     slack = SlackService()
-    incidents = Incident.objects.filter(
-        status__in=[IncidentStatus.ACTIVE, IncidentStatus.MITIGATED],
-        is_private=False,
-    ).select_related("captain__userprofile")
+    incidents = (
+        Incident.objects.filter(
+            status__in=[
+                IncidentStatus.ACTIVE,
+                IncidentStatus.MITIGATED,
+                IncidentStatus.POSTMORTEM,
+            ],
+            is_private=False,
+        )
+        .exclude(
+            status=IncidentStatus.POSTMORTEM,
+            postmortem_reminder_days_sent__gte=POSTMORTEM_DEADLINE_DAYS,
+        )
+        .select_related("captain__userprofile")
+    )
 
     for incident in incidents:
         captain_slack_id = (
@@ -191,6 +267,10 @@ def send_stale_incident_nudges() -> None:
         tz = _nudge_timezone(slack, incident, captain_slack_id)
         local_now = now.astimezone(tz)
         if local_now.weekday() >= 5:
+            continue
+
+        if incident.status == IncidentStatus.POSTMORTEM:
+            _send_postmortem_reminder(slack, incident, captain_slack_id, local_now)
             continue
 
         stale_cutoff = subtract_business_days(local_now, STALE_STATUS_BUSINESS_DAYS)
@@ -210,10 +290,7 @@ def send_stale_incident_nudges() -> None:
         if status_since > stale_cutoff:
             continue
 
-        slack_link = incident.external_links.filter(type=ExternalLinkType.SLACK).first()
-        channel_id = (
-            slack.parse_channel_id_from_url(slack_link.url) if slack_link else None
-        )
+        channel_id = _incident_channel_id(slack, incident)
         if not channel_id:
             continue
 

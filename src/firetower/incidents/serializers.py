@@ -641,6 +641,13 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
         with transaction.atomic():
             instance = Incident.objects.select_for_update().get(pk=instance.pk)
+            expected_status = self.context.get("expected_status")
+            if expected_status is not None and instance.status != expected_status:
+                raise serializers.ValidationError(
+                    {
+                        "status": f"Expected {expected_status}; incident is {instance.status}."
+                    }
+                )
             old_title = instance.title
             old_status = instance.status
             old_severity = instance.severity
