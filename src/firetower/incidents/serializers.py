@@ -46,6 +46,13 @@ from .timeline.events import (
 )
 from .timeline.render import render_timeline_event
 
+TAG_TYPE_TO_INCIDENT_FIELD: dict[str, str] = {
+    TagType.AFFECTED_SERVICE: "affected_service_tags",
+    TagType.AFFECTED_REGION: "affected_region_tags",
+    TagType.ROOT_CAUSE: "root_cause_tags",
+    TagType.IMPACT_TYPE: "impact_type_tags",
+}
+
 
 @dataclass
 class ParticipantData:
@@ -478,6 +485,21 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         if missing:
             raise serializers.ValidationError(
                 f"Tag '{missing[0]}' does not exist for type {tag_type}"
+            )
+
+        archived_qs = Tag.objects.filter(type=tag_type, archived=True)
+        if isinstance(self.instance, Incident):
+            current_tags = getattr(self.instance, TAG_TYPE_TO_INCIDENT_FIELD[tag_type])
+            archived_qs = archived_qs.exclude(pk__in=current_tags.values("pk"))
+        archived = set(
+            archived_qs.annotate(name_lower=Lower("name"))
+            .filter(name_lower__in=value_lower)
+            .values_list("name_lower", flat=True)
+        )
+        newly_added_archived = [v for v in value if v.lower() in archived]
+        if newly_added_archived:
+            raise serializers.ValidationError(
+                f"Tag '{newly_added_archived[0]}' is archived and can't be added"
             )
         return value
 
