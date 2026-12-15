@@ -220,7 +220,7 @@ def _send_postmortem_reminder(
     if days >= POSTMORTEM_DEADLINE_DAYS:
         milestone = POSTMORTEM_DEADLINE_DAYS
         reminder = (
-            "Your postmortem should have happened by now. "
+            "Your postmortem meeting should have happened by now. "
             "If it hasn't, please get it scheduled ASAP."
         )
     elif days >= POSTMORTEM_FIRST_REMINDER_DAYS:

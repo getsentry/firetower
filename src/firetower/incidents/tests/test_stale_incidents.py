@@ -367,7 +367,7 @@ class TestSendStaleIncidentNudges:
         assert slack.post_message.call_count == 2
         message = slack.post_message.call_args.args[1]
         assert "10 business days" in message
-        assert "should have happened by now" in message
+        assert "Your postmortem meeting should have happened by now." in message
         assert "get it scheduled ASAP" in message
         assert "run `/inc done`" in message
         slack.get_channel_history.assert_not_called()
