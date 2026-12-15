@@ -69,6 +69,16 @@ ISSUE_FIELDS = """
     }
 """
 
+CHILD_ISSUE_PAGE_FIELDS = f"""
+    nodes {{
+        {ISSUE_FIELDS}
+    }}
+    pageInfo {{
+        hasNextPage
+        endCursor
+    }}
+"""
+
 
 class LinearError(Exception):
     """Raised when a Linear API call fails outright.
@@ -142,6 +152,32 @@ def _errors_are_not_found(errors: Any) -> bool:
     if not isinstance(errors, list) or not errors:
         return False
     return all(_error_is_not_found(err) for err in errors)
+
+
+def _complete_connection_data(response: dict, field: str) -> dict | None:
+    """Keep sibling nodes only when every GraphQL error names a specific node."""
+    data = response.get("data")
+    connection = data.get(field) if isinstance(data, dict) else None
+    nodes = connection.get("nodes") if isinstance(connection, dict) else None
+    errors = response.get("errors")
+    if not isinstance(nodes, list) or not isinstance(errors, list) or not errors:
+        return None
+
+    failed_indices = set()
+    for error in errors:
+        path = error.get("path") if isinstance(error, dict) else None
+        if not isinstance(path, list) or len(path) < 3 or path[:2] != [field, "nodes"]:
+            return None
+        index = path[2]
+        if type(index) is not int or not 0 <= index < len(nodes):
+            return None
+        failed_indices.add(index)
+
+    return {
+        field: {
+            "nodes": [node for i, node in enumerate(nodes) if i not in failed_indices]
+        }
+    }
 
 
 def parse_project_number(identifier: str) -> int | None:
@@ -274,6 +310,7 @@ class LinearService:
         *,
         raise_on_error: bool = False,
         not_found_is_empty: bool = False,
+        partial_connection: str | None = None,
     ) -> dict | None:
         access_token = self._get_access_token()
         if not access_token:
@@ -366,6 +403,10 @@ class LinearService:
                         _summarize_graphql_errors(data["errors"]),
                         extra={"errors": data["errors"]},
                     )
+                    if partial_connection is not None:
+                        partial = _complete_connection_data(data, partial_connection)
+                        if partial is not None:
+                            return partial
                     self._raise_if_requested(
                         "Linear GraphQL response contained errors",
                         raise_on_error=raise_on_error,
@@ -746,18 +787,26 @@ class LinearService:
         self._workflow_states_cache = states
         return states
 
+    def _parse_child_issue_page(
+        self, issue: dict | None
+    ) -> tuple[list[dict[str, Any]], str | None] | None:
+        children = (issue or {}).get("children") or {}
+        nodes = children.get("nodes")
+        page_info = children.get("pageInfo") or {}
+        has_next_page = page_info.get("hasNextPage")
+        if not isinstance(nodes, list) or not isinstance(has_next_page, bool):
+            return None
+        cursor = page_info.get("endCursor") if has_next_page else None
+        if has_next_page and not cursor:
+            return None
+        return [self._parse_issue(node, "child") for node in nodes], cursor
+
     def get_child_issues(self, issue_id: str) -> list[dict[str, Any]] | None:
         query = f"""
         query($issueId: String!, $after: String) {{
             issue(id: $issueId) {{
                 children(first: 50, after: $after) {{
-                    nodes {{
-                        {ISSUE_FIELDS}
-                    }}
-                    pageInfo {{
-                        hasNextPage
-                        endCursor
-                    }}
+                    {CHILD_ISSUE_PAGE_FIELDS}
                 }}
             }}
         }}
@@ -765,31 +814,61 @@ class LinearService:
 
         issues: list[dict[str, Any]] = []
         cursor: str | None = None
-        max_pages = 25
-
-        for _ in range(max_pages):
+        for _ in range(25):
             variables: dict[str, Any] = {"issueId": issue_id}
             if cursor is not None:
                 variables["after"] = cursor
 
             data = self._graphql(query, variables)
-            if data is None:
+            page = self._parse_child_issue_page((data or {}).get("issue"))
+            if page is None:
                 return None
-
-            issue = data.get("issue")
-            if not issue:
+            nodes, next_cursor = page
+            issues.extend(nodes)
+            if next_cursor is None:
+                return issues
+            if next_cursor == cursor:
                 return None
+            cursor = next_cursor
 
-            children = issue.get("children", {})
-            issues.extend(
-                self._parse_issue(node, "child") for node in children.get("nodes", [])
-            )
+        return None
 
-            page_info = children.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
-                break
-            cursor = page_info.get("endCursor")
-            if cursor is None:
-                break
+    def get_child_issues_batch(
+        self, issue_ids: list[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Fetch child lists for a small batch, omitting missing or incomplete parents."""
+        issue_ids = list(dict.fromkeys(issue_ids))
+        if not issue_ids:
+            return {}
 
-        return issues
+        query = f"""
+        query($issueIds: [ID!]!, $count: Int!) {{
+            issues(first: $count, includeArchived: true, filter: {{id: {{in: $issueIds}}}}) {{
+                nodes {{
+                    id
+                    identifier
+                    children(first: 5) {{
+                        {CHILD_ISSUE_PAGE_FIELDS}
+                    }}
+                }}
+            }}
+        }}
+        """
+        data = self._graphql(
+            query,
+            {"issueIds": issue_ids, "count": len(issue_ids)},
+            partial_connection="issues",
+        )
+        parents = ((data or {}).get("issues") or {}).get("nodes") or []
+        requested = set(issue_ids)
+        complete = {}
+        for parent in parents:
+            keys = requested.intersection((parent["id"], parent["identifier"]))
+            page = self._parse_child_issue_page(parent)
+            if not keys or page is None:
+                continue
+            nodes, cursor = page
+            children = self.get_child_issues(parent["id"]) if cursor else nodes
+            if children is not None:
+                complete.update(dict.fromkeys(keys, children))
+        return complete

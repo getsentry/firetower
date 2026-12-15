@@ -1,9 +1,11 @@
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import batched
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 from jinja2 import Environment, TemplateError
 
@@ -16,13 +18,17 @@ from firetower.incidents.models import (
     Incident,
     IncidentStatus,
 )
-from firetower.incidents.services import sync_action_items_from_linear
+from firetower.incidents.services import (
+    reconcile_action_items,
+    sync_action_items_from_linear,
+)
 from firetower.incidents.tasks.decorators import datadog_log
 from firetower.integrations.services.linear import LinearService
 from firetower.integrations.services.slack import SlackService, escape_slack_text
 
 logger = logging.getLogger(__name__)
 
+ACTION_ITEM_REFRESH_BATCH_SIZE = 10
 ACTION_ITEM_REMINDER_MAX_AGE_DAYS = 90
 ACTION_ITEM_REMINDER_NAG_EVERY_DAYS = 7
 
@@ -152,22 +158,45 @@ def refresh_action_item_dashboard() -> None:
     """Refresh linked incidents created within the last six calendar months."""
     if not settings.LINEAR:
         return
+    now = timezone.now()
+    sync_cutoff = now - timedelta(seconds=settings.ACTION_ITEM_SYNC_THROTTLE_SECONDS)
     incidents = (
         Incident.objects.filter(
+            Q(action_items_last_synced_at__isnull=True)
+            | Q(action_items_last_synced_at__lte=sync_cutoff),
             linear_parent_issue_id__isnull=False,
-            created_at__gte=get_auto_refresh_cutoff(timezone.now()),
+            created_at__gte=get_auto_refresh_cutoff(now),
         )
         .exclude(status=IncidentStatus.CANCELED)
         .exclude(linear_parent_issue_id="")
         .order_by("-created_at")
     )
-    for incident in incidents.iterator():
+    linear_service = LinearService()
+    for batch in batched(incidents.iterator(), ACTION_ITEM_REFRESH_BATCH_SIZE):
+        parent_ids = [
+            i.linear_parent_issue_id for i in batch if i.linear_parent_issue_id
+        ]
         try:
-            stats = sync_action_items_from_linear(incident)
-            if stats.errors:
-                logger.warning("Dashboard sync failed for incident %s", incident.id)
+            children_by_parent = linear_service.get_child_issues_batch(parent_ids)
         except Exception:
-            logger.exception("Dashboard sync failed for incident %s", incident.id)
+            logger.exception(
+                "Dashboard sync failed for batch of %d incidents", len(batch)
+            )
+            continue
+
+        for incident in batch:
+            children = children_by_parent.get(incident.linear_parent_issue_id or "")
+            if children is None:
+                logger.warning("Dashboard sync failed for incident %s", incident.id)
+                continue
+            try:
+                stats = reconcile_action_items(
+                    incident, children, linear_service, skip_if_changed=True
+                )
+                if stats.errors:
+                    logger.warning("Dashboard sync failed for incident %s", incident.id)
+            except Exception:
+                logger.exception("Dashboard sync failed for incident %s", incident.id)
 
 
 @datadog_log

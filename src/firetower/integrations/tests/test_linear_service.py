@@ -925,6 +925,168 @@ class TestGetChildIssues:
         second_call_vars = mock_gql.call_args_list[1][0][1]
         assert second_call_vars["after"] == "cursor1"
 
+    def test_returns_none_for_incomplete_pagination(self, linear_service):
+        response = {
+            "issue": {
+                "children": {
+                    "nodes": [],
+                    "pageInfo": {"hasNextPage": True, "endCursor": None},
+                }
+            }
+        }
+        with patch.object(linear_service, "_graphql", return_value=response):
+            assert linear_service.get_child_issues("parent") is None
+
+
+class TestGetChildIssuesBatch:
+    def test_matches_parents_without_treating_missing_ones_as_empty(
+        self, linear_service
+    ):
+        child = {"id": "c1", "identifier": "ENG-1", "title": "Follow-up", "url": "url"}
+        response = {
+            "issues": {
+                "nodes": [
+                    {
+                        "id": "a",
+                        "identifier": "INC-1",
+                        "children": {
+                            "nodes": [child],
+                            "pageInfo": {"hasNextPage": False},
+                        },
+                    },
+                    {
+                        "id": "b",
+                        "identifier": "INC-2",
+                        "children": {
+                            "nodes": [],
+                            "pageInfo": {"hasNextPage": False},
+                        },
+                    },
+                    {"id": "c", "identifier": "INC-3", "children": None},
+                ],
+            }
+        }
+        with patch.object(linear_service, "_graphql", return_value=response) as graphql:
+            result = linear_service.get_child_issues_batch(
+                ["a", "INC-2", "c", "missing", "a"]
+            )
+
+        assert result == {
+            "a": [linear_service._parse_issue(child, "child")],
+            "INC-2": [],
+        }
+        graphql.assert_called_once()
+        query, variables = graphql.call_args.args
+        assert "includeArchived: true" in query
+        assert "filter: {id: {in: $issueIds}}" in query
+        assert variables == {"issueIds": ["a", "INC-2", "c", "missing"], "count": 4}
+
+    @pytest.mark.parametrize("completed_children", [[{"id": "complete"}], None])
+    def test_uses_single_parent_fetch_for_more_pages(
+        self, linear_service, completed_children
+    ):
+        response = {
+            "issues": {
+                "nodes": [
+                    {
+                        "id": "a",
+                        "identifier": "INC-1",
+                        "children": {
+                            "nodes": [],
+                            "pageInfo": {
+                                "hasNextPage": True,
+                                "endCursor": "next",
+                            },
+                        },
+                    }
+                ]
+            }
+        }
+        with (
+            patch.object(linear_service, "_graphql", return_value=response),
+            patch.object(
+                linear_service, "get_child_issues", return_value=completed_children
+            ) as fetch,
+        ):
+            result = linear_service.get_child_issues_batch(["INC-1"])
+
+        fetch.assert_called_once_with("a")
+        assert result == (
+            {"INC-1": completed_children} if completed_children is not None else {}
+        )
+
+    def test_failed_batch_has_no_complete_parents(self, linear_service):
+        with patch.object(linear_service, "_graphql", return_value=None):
+            assert linear_service.get_child_issues_batch(["a", "b"]) == {}
+
+    @pytest.mark.parametrize(
+        ("extra_error", "expected"),
+        [
+            ([], {"healthy": []}),
+            ([{"message": "Unscoped error"}], {}),
+            ([{"message": "Connection error", "path": ["issues"]}], {}),
+            ([{"message": "Invalid index", "path": ["issues", "nodes", 2]}], {}),
+        ],
+    )
+    def test_only_uses_complete_siblings_when_errors_are_scoped(
+        self, linear_service, extra_error, expected
+    ):
+        response = MagicMock(status_code=200, ok=True)
+        response.json.return_value = {
+            "data": {
+                "issues": {
+                    "nodes": [
+                        {
+                            "id": issue_id,
+                            "identifier": f"INC-{i}",
+                            "children": {
+                                "nodes": [],
+                                "pageInfo": {"hasNextPage": False},
+                            },
+                        }
+                        for i, issue_id in enumerate(["incomplete", "healthy"], start=1)
+                    ],
+                }
+            },
+            "errors": [
+                {
+                    "message": "Incomplete child list",
+                    "path": ["issues", "nodes", 0, "children"],
+                },
+                *extra_error,
+            ],
+        }
+        with (
+            patch.object(
+                linear_service, "_get_access_token", return_value="test-token"
+            ),
+            patch.object(
+                linear_service, "_make_graphql_request", return_value=response
+            ) as request,
+        ):
+            assert (
+                linear_service.get_child_issues_batch(["incomplete", "healthy"])
+                == expected
+            )
+
+        request.assert_called_once()
+
+    def test_rate_limited_batch_does_not_fall_back_to_single_reads(
+        self, linear_service
+    ):
+        response = MagicMock(status_code=429, ok=False, text="Rate limited")
+        with (
+            patch.object(
+                linear_service, "_get_access_token", return_value="test-token"
+            ),
+            patch.object(
+                linear_service, "_make_graphql_request", return_value=response
+            ) as request,
+        ):
+            assert linear_service.get_child_issues_batch(["a", "b"]) == {}
+
+        request.assert_called_once()
+
 
 class TestGetUserByEmail:
     def test_returns_user_when_found(self, linear_service):

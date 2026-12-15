@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
+from inspect import unwrap
 from unittest.mock import patch
 
 import pytest
@@ -15,10 +16,7 @@ from firetower.incidents.action_item_periods import (
 )
 from firetower.incidents.action_item_reporting import build_action_item_dashboard
 from firetower.incidents.models import ActionItem, Incident, filter_visible_to_user
-from firetower.incidents.services import (
-    ActionItemsSyncStats,
-    sync_action_items_from_linear,
-)
+from firetower.incidents.services import sync_action_items_from_linear
 from firetower.incidents.tasks.action_items import refresh_action_item_dashboard
 from firetower.integrations.services.linear import ISSUE_FIELDS, LinearService
 
@@ -938,10 +936,8 @@ class TestDashboardSync:
         assert stats.errors
         assert incident.action_items_last_synced_at == old_sync
 
-    def test_hourly_sweep_keeps_closed_incidents_within_six_months_and_continues_after_failure(
-        self, dashboard
-    ):
-        _, _, recent = dashboard
+    def test_hourly_sweep_batches_due_incidents_within_six_months(self, dashboard):
+        _, _, recently_synced = dashboard
         old = Incident.objects.create(
             title="Old completed incident",
             status="Done",
@@ -985,20 +981,114 @@ class TestDashboardSync:
         Incident.objects.create(
             title="Empty parent", severity="P1", linear_parent_issue_id=""
         )
-        with patch(
-            "firetower.incidents.tasks.action_items.sync_action_items_from_linear",
-            side_effect=[
-                RuntimeError("upstream"),
-                ActionItemsSyncStats(),
-                ActionItemsSyncStats(),
-            ],
-        ) as sync:
-            refresh_action_item_dashboard.__wrapped__()
-        assert {call.args[0].id for call in sync.call_args_list} == {
-            recent.id,
-            old.id,
-            boundary.id,
-        }
+        with patch.object(
+            LinearService,
+            "get_child_issues_batch",
+            return_value={"old": [], "boundary": []},
+        ) as fetch:
+            unwrap(refresh_action_item_dashboard)()
+
+        fetch.assert_called_once_with(["old", "boundary"])
+        for incident in (old, boundary):
+            incident.refresh_from_db()
+            assert incident.action_items_last_synced_at == NOW
+        recently_synced.refresh_from_db()
+        assert recently_synced.action_items_last_synced_at == NOW
+
+    def test_hourly_sweep_preserves_missing_parent_and_continues(self, dashboard):
+        _, _, missing = dashboard
+        old_sync = NOW - timedelta(days=2)
+        Incident.objects.filter(pk=missing.pk).update(
+            action_items_last_synced_at=old_sync
+        )
+        empty = Incident.objects.create(
+            title="No remaining action items",
+            severity="P4",
+            linear_parent_issue_id="empty",
+        )
+        later = Incident.objects.create(
+            title="Later batch", severity="P4", linear_parent_issue_id="later"
+        )
+        Incident.objects.filter(pk=empty.pk).update(created_at=NOW - timedelta(days=1))
+        Incident.objects.filter(pk=later.pk).update(created_at=NOW - timedelta(days=2))
+        preserved = make_item(missing)
+        removed = make_item(empty)
+        with (
+            patch(
+                "firetower.incidents.tasks.action_items.ACTION_ITEM_REFRESH_BATCH_SIZE",
+                2,
+            ),
+            patch.object(
+                LinearService,
+                "get_child_issues_batch",
+                side_effect=[{"empty": []}, {"later": []}],
+            ) as fetch,
+        ):
+            unwrap(refresh_action_item_dashboard)()
+
+        assert [call.args[0] for call in fetch.call_args_list] == [
+            ["parent", "empty"],
+            ["later"],
+        ]
+        missing.refresh_from_db()
+        later.refresh_from_db()
+        assert missing.action_items_last_synced_at == old_sync
+        assert ActionItem.objects.filter(pk=preserved.pk).exists()
+        assert not ActionItem.objects.filter(pk=removed.pk).exists()
+        assert later.action_items_last_synced_at == NOW
+
+    @pytest.mark.parametrize("change", ["newer_sync", "relinked"])
+    def test_hourly_sweep_skips_a_snapshot_that_became_stale(self, dashboard, change):
+        _, _, incident = dashboard
+        old_sync = NOW - timedelta(days=2)
+        Incident.objects.filter(pk=incident.pk).update(
+            action_items_last_synced_at=old_sync
+        )
+        sibling = Incident.objects.create(
+            title="Healthy sibling", severity="P4", linear_parent_issue_id="sibling"
+        )
+
+        def fetch_stale_batch(parent_ids):
+            assert set(parent_ids) == {"parent", "sibling"}
+            current = Incident.objects.get(pk=incident.pk)
+            if change == "newer_sync":
+                children = [
+                    LinearService()._parse_issue(
+                        {
+                            "id": "keep",
+                            "identifier": "ENG-1",
+                            "title": "new",
+                            "url": "url",
+                        },
+                        "child",
+                    )
+                ]
+                with patch.object(
+                    LinearService, "get_child_issues", return_value=children
+                ):
+                    assert (
+                        sync_action_items_from_linear(current, force=True).created == 1
+                    )
+            else:
+                current.linear_parent_issue_id = "new-parent"
+                current.save(update_fields=["linear_parent_issue_id"])
+                make_item(current, linear_issue_id="keep")
+            return {"parent": [], "sibling": []}
+
+        with patch.object(
+            LinearService, "get_child_issues_batch", side_effect=fetch_stale_batch
+        ):
+            unwrap(refresh_action_item_dashboard)()
+
+        incident.refresh_from_db()
+        sibling.refresh_from_db()
+        assert list(
+            incident.action_items.values_list("linear_issue_id", flat=True)
+        ) == ["keep"]
+        assert incident.action_items_last_synced_at == (
+            NOW if change == "newer_sync" else old_sync
+        )
+        assert sibling.action_items_last_synced_at == NOW
 
     def test_manual_sync_still_refreshes_incidents_outside_the_window(self, dashboard):
         client, _, incident = dashboard
@@ -1020,11 +1110,9 @@ class TestDashboardSync:
 
     def test_sweep_disabled_without_linear(self, settings):
         settings.LINEAR = None
-        with patch(
-            "firetower.incidents.tasks.action_items.sync_action_items_from_linear"
-        ) as sync:
-            refresh_action_item_dashboard.__wrapped__()
-        sync.assert_not_called()
+        with patch.object(LinearService, "get_child_issues_batch") as fetch:
+            unwrap(refresh_action_item_dashboard)()
+        fetch.assert_not_called()
 
     def test_schedule_is_hourly_and_reversible(self):
         migration = import_module(
