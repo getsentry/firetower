@@ -105,7 +105,7 @@ Prek is set up to handle all linting and formatting automatically. Install the h
 uv run prek install --prepare-hooks -f
 ```
 
-This runs ruff, mypy, eslint, and prettier on commit, with knip on push.
+This runs ruff, mypy, ty, eslint, and prettier on commit, with knip on push.
 
 ## Configuration
 
