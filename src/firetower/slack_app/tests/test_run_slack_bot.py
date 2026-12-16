@@ -6,7 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from slack_sdk.socket_mode.builtin.client import SocketModeClient
@@ -35,7 +35,7 @@ def reset_module_state() -> Iterator[None]:
 
 
 @pytest.fixture
-def now() -> Iterator[MagicMock]:
+def now() -> Iterator[MagicMock | AsyncMock]:
     with patch.object(run_slack_bot.time, "time", return_value=NOW) as mock_time:
         yield mock_time
 

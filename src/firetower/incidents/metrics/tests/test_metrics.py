@@ -1,4 +1,4 @@
-from unittest.mock import Mock, call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 from django.test import RequestFactory
@@ -8,15 +8,17 @@ from firetower.incidents.metrics.middleware import MetricsMiddleware
 
 class TestMetricsMiddleware:
     @pytest.fixture
-    def factory(self):
+    def factory(self) -> RequestFactory:
         return RequestFactory()
 
     @pytest.fixture
-    def get_response(self):
+    def get_response(self) -> Mock:
         return Mock()
 
     @patch("datadog.statsd.increment")
-    def test_path_name(self, mock_increment, factory, get_response):
+    def test_path_name(
+        self, mock_increment: MagicMock, factory: RequestFactory, get_response: Mock
+    ):
         get_response.return_value.status_code = 200
         request = factory.get("/api/users/me")
 
@@ -32,7 +34,9 @@ class TestMetricsMiddleware:
         assert mock_increment.call_count == 2
 
     @patch("datadog.statsd.increment")
-    def test_path_name_numbers(self, mock_increment, factory, get_response):
+    def test_path_name_numbers(
+        self, mock_increment: MagicMock, factory: RequestFactory, get_response: Mock
+    ):
         get_response.return_value.status_code = 500
         request = factory.get("/api/ui/incidents/INC-2000")
 
@@ -51,7 +55,9 @@ class TestMetricsMiddleware:
         assert mock_increment.call_count == 2
 
     @patch("datadog.statsd.increment")
-    def test_path_name_weird_characters(self, mock_increment, factory, get_response):
+    def test_path_name_weird_characters(
+        self, mock_increment: MagicMock, factory: RequestFactory, get_response: Mock
+    ):
         get_response.return_value.status_code = 200
         request = factory.get("/WEIRD~/stuff!/%here")
 

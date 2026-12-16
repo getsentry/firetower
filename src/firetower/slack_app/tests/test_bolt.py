@@ -17,7 +17,7 @@ CHANNEL_ID = "C_TEST_CHANNEL"
 
 
 @pytest.fixture
-def user(db):
+def user(db: None) -> User:
     u = User.objects.create_user(
         username="test@example.com",
         email="test@example.com",
@@ -33,7 +33,7 @@ def user(db):
 
 
 @pytest.fixture
-def incident(user):
+def incident(user: User) -> Incident:
     inc = Incident(
         title="Test Incident",
         severity=IncidentSeverity.P2,
@@ -53,7 +53,7 @@ def incident(user):
 @pytest.mark.django_db
 class TestRouting:
     @patch("firetower.slack_app.bolt.statsd")
-    def test_mitigated_routes(self, mock_statsd, incident):
+    def test_mitigated_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "mitigated", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
@@ -64,7 +64,7 @@ class TestRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_mit_alias_routes(self, mock_statsd, incident):
+    def test_mit_alias_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "mit", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
@@ -76,7 +76,9 @@ class TestRouting:
 
     @pytest.mark.parametrize("alias", ["resolved", "resolve", "fixed", "done"])
     @patch("firetower.slack_app.bolt.statsd")
-    def test_resolution_aliases_route(self, mock_statsd, incident, alias):
+    def test_resolution_aliases_route(
+        self, mock_statsd: MagicMock, incident: Incident, alias: str
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": alias, "channel_id": CHANNEL_ID, "trigger_id": "T123"}
@@ -91,7 +93,7 @@ class TestRouting:
         )
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_reopen_routes(self, mock_statsd, incident):
+    def test_reopen_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "reopen", "channel_id": CHANNEL_ID}
@@ -102,7 +104,7 @@ class TestRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_severity_routes_with_arg(self, mock_statsd, incident):
+    def test_severity_routes_with_arg(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "severity P0", "channel_id": CHANNEL_ID}
@@ -114,7 +116,9 @@ class TestRouting:
             assert mock_handler.call_args[1]["new_severity"] == "P0"
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_severity_no_arg_shows_usage(self, mock_statsd, incident):
+    def test_severity_no_arg_shows_usage(
+        self, mock_statsd: MagicMock, incident: Incident
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "severity", "channel_id": CHANNEL_ID}
@@ -126,7 +130,7 @@ class TestRouting:
         assert "Usage" in respond.call_args[0][0]
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_sev_alias_routes(self, mock_statsd, incident):
+    def test_sev_alias_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "sev P1", "channel_id": CHANNEL_ID}
@@ -137,7 +141,7 @@ class TestRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_subject_routes_with_arg(self, mock_statsd, incident):
+    def test_subject_routes_with_arg(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "subject New Title Here", "channel_id": CHANNEL_ID}
@@ -149,7 +153,9 @@ class TestRouting:
             assert mock_handler.call_args[1]["new_subject"] == "New Title Here"
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_title_alias_routes_to_subject(self, mock_statsd, incident):
+    def test_title_alias_routes_to_subject(
+        self, mock_statsd: MagicMock, incident: Incident
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "title New Title Here", "channel_id": CHANNEL_ID}
@@ -161,7 +167,9 @@ class TestRouting:
             assert mock_handler.call_args[1]["new_subject"] == "New Title Here"
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_subject_no_arg_shows_usage(self, mock_statsd, incident):
+    def test_subject_no_arg_shows_usage(
+        self, mock_statsd: MagicMock, incident: Incident
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "subject", "channel_id": CHANNEL_ID}
@@ -173,7 +181,9 @@ class TestRouting:
         assert "Usage" in respond.call_args[0][0]
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_metrics_for_known_subcommands(self, mock_statsd, incident):
+    def test_metrics_for_known_subcommands(
+        self, mock_statsd: MagicMock, incident: Incident
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "reopen", "channel_id": CHANNEL_ID}
@@ -187,7 +197,7 @@ class TestRouting:
         )
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_statuspage_routes(self, mock_statsd, incident):
+    def test_statuspage_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "statuspage", "channel_id": CHANNEL_ID}
@@ -200,7 +210,7 @@ class TestRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_dumpslack_routes(self, mock_statsd, incident):
+    def test_dumpslack_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "dumpslack", "channel_id": CHANNEL_ID}
@@ -214,7 +224,7 @@ class TestRouting:
 class TestWithMetrics:
     @patch("firetower.slack_app.bolt.close_old_connections")
     @patch("firetower.slack_app.bolt.statsd")
-    def test_emits_completed_on_success(self, mock_statsd, _mock_close):
+    def test_emits_completed_on_success(self, mock_statsd: MagicMock, _mock_close):
         handler = MagicMock(return_value="ok")
         wrapped = _with_metrics("test_modal")(handler)
 
@@ -237,7 +247,7 @@ class TestWithMetrics:
 
     @patch("firetower.slack_app.bolt.close_old_connections")
     @patch("firetower.slack_app.bolt.statsd")
-    def test_emits_failed_on_error(self, mock_statsd, _mock_close):
+    def test_emits_failed_on_error(self, mock_statsd: MagicMock, _mock_close):
         handler = MagicMock(side_effect=RuntimeError("db gone"))
         wrapped = _with_metrics("new_incident_modal")(handler)
 

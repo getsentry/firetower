@@ -4,6 +4,8 @@ import pytest
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.fallback import FallbackStorage
+from django.contrib.sessions.backends.db import SessionStore
+from django.http import HttpRequest
 from django.test import RequestFactory
 
 from firetower.incidents.admin import IncidentAdmin
@@ -23,10 +25,10 @@ class TestIncidentAdmin:
         self.site = AdminSite()
         self.incident_admin = IncidentAdmin(Incident, self.site)
 
-    def _add_session_and_messages(self, request):
+    def _add_session_and_messages(self, request: HttpRequest):
         request.user = self.admin_user
-        request.session = {}
-        request._messages = FallbackStorage(request)
+        request.session = SessionStore()
+        setattr(request, "_messages", FallbackStorage(request))
         return request
 
     def test_sync_participants_action_exists(self):
@@ -94,7 +96,7 @@ class TestIncidentAdmin:
             "firetower.incidents.admin.sync_incident_participants_from_slack"
         ) as mock_sync:
 
-            def side_effect(incident, force):
+            def side_effect(incident: Incident, force: bool):
                 if incident.id == incident1.id:
                     return ParticipantsSyncStats(
                         added=5,

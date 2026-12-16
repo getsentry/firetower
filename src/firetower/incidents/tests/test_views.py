@@ -51,11 +51,11 @@ class TestIncidentViews:
         response = self.client.get("/api/ui/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
         # Check list serializer format
-        incident = response.data["results"][0]
+        incident = response.json()["results"][0]
         assert "id" in incident  # INC-XXXX format
         assert "title" in incident
         assert "status" in incident
@@ -88,10 +88,10 @@ class TestIncidentViews:
         response = self.client.get("/api/ui/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2  # Public + user's private
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2  # Public + user's private
+        assert len(response.json()["results"]) == 2
 
-        titles = [inc["title"] for inc in response.data["results"]]
+        titles = [inc["title"] for inc in response.json()["results"]]
         assert "Public Incident" in titles
         assert "Private Incident" in titles
         assert "Someone Else's Private" not in titles
@@ -118,9 +118,9 @@ class TestIncidentViews:
         response = self.client.get("/api/ui/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
-        titles = [inc["title"] for inc in response.data["results"]]
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
+        titles = [inc["title"] for inc in response.json()["results"]]
         assert "Active Incident" in titles
         assert "Mitigated Incident" in titles
         assert "Done Incident" not in titles
@@ -159,8 +159,8 @@ class TestIncidentViews:
         assert response.status_code == 200
 
         # Check that response contains incident (not redirect)
-        assert "incident" in response.data
-        data = response.data["incident"]
+        assert "incident" in response.json()
+        data = response.json()["incident"]
 
         # Check detail serializer format
         assert data["id"] == incident.incident_number
@@ -236,8 +236,8 @@ class TestIncidentViews:
         response = self.client.get("/api/ui/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert len(response.data["results"]) == 1
+        assert response.json()["count"] == 1
+        assert len(response.json()["results"]) == 1
 
     def test_retrieve_incident_syncs_participants(self):
         """Test that retrieving incident details syncs participants from Slack"""
@@ -273,8 +273,8 @@ class TestIncidentViews:
             response = self.client.get(f"/api/ui/incidents/{incident.incident_number}/")
 
             assert response.status_code == 200
-            assert "incident" in response.data
-            assert response.data["incident"]["id"] == incident.incident_number
+            assert "incident" in response.json()
+            assert response.json()["incident"]["id"] == incident.incident_number
 
     def test_sync_participants_endpoint(self):
         """Test POST /api/incidents/{id}/sync-participants/ forces sync"""
@@ -298,9 +298,9 @@ class TestIncidentViews:
             )
 
             assert response.status_code == 200
-            assert response.data["success"] is True
-            assert response.data["stats"]["added"] == 3
-            assert response.data["stats"]["already_existed"] == 5
+            assert response.json()["success"] is True
+            assert response.json()["stats"]["added"] == 3
+            assert response.json()["stats"]["already_existed"] == 5
             mock_sync.assert_called_once_with(incident, force=True)
 
     def test_sync_participants_endpoint_handles_errors(self):
@@ -322,11 +322,11 @@ class TestIncidentViews:
             )
 
             assert response.status_code == 500
-            assert response.data["success"] is False
-            assert response.data["error"] == "Failed to sync participants from Slack"
-            assert len(response.data["stats"]["errors"]) > 0
+            assert response.json()["success"] is False
+            assert response.json()["error"] == "Failed to sync participants from Slack"
+            assert len(response.json()["stats"]["errors"]) > 0
             assert (
-                response.data["stats"]["errors"][0]
+                response.json()["stats"]["errors"][0]
                 == "Failed to sync participants from Slack"
             )
 
@@ -391,7 +391,7 @@ class TestPrivateIncidentVisibilitySync:
         """User in Slack channel but not yet synced gets access after force-sync."""
         incident = self._make_private_incident()
 
-        def sync_adds_user(inc, force=False):
+        def sync_adds_user(inc: Incident, force: bool = False):
             inc.participants.add(self.user)
             return ParticipantsSyncStats(added=1)
 
@@ -403,7 +403,7 @@ class TestPrivateIncidentVisibilitySync:
             response = self.client.get(f"/api/ui/incidents/{incident.incident_number}/")
 
         assert response.status_code == 200
-        assert response.data["incident"]["id"] == incident.incident_number
+        assert response.json()["incident"]["id"] == incident.incident_number
 
     def test_detail_view_404_when_sync_does_not_add_user(self):
         """User NOT in Slack channel still gets 404 after sync attempt."""
@@ -477,7 +477,7 @@ class TestPrivateIncidentVisibilitySync:
             url="https://linear.app/team/issue/ENG-1",
         )
 
-        def sync_adds_user(inc, force=False):
+        def sync_adds_user(inc: Incident, force: bool = False):
             inc.participants.add(self.user)
             return ParticipantsSyncStats(added=1)
 
@@ -496,8 +496,8 @@ class TestPrivateIncidentVisibilitySync:
             )
 
         assert response.status_code == 200
-        assert len(response.data) == 1
-        assert response.data[0]["title"] == "Fix the bug"
+        assert len(response.json()) == 1
+        assert response.json()[0]["title"] == "Fix the bug"
 
     def test_action_items_view_404_when_not_in_channel(self):
         """Action items endpoint returns 404 when user is not a channel member."""
@@ -532,7 +532,7 @@ class TestPrivateIncidentVisibilitySync:
         check already performed a force sync."""
         incident = self._make_private_incident()
 
-        def sync_adds_user(inc, force=False):
+        def sync_adds_user(inc: Incident, force: bool = False):
             inc.participants.add(self.user)
             return ParticipantsSyncStats(added=1)
 
@@ -546,8 +546,8 @@ class TestPrivateIncidentVisibilitySync:
             )
 
         assert response.status_code == 200
-        assert response.data["success"] is True
-        assert response.data["stats"]["added"] == 1
+        assert response.json()["success"] is True
+        assert response.json()["stats"]["added"] == 1
         mock_sync.assert_called_once_with(incident, force=True)
 
     def test_sync_participants_endpoint_syncs_when_already_visible(self):
@@ -566,7 +566,7 @@ class TestPrivateIncidentVisibilitySync:
             )
 
         assert response.status_code == 200
-        assert response.data["stats"]["already_existed"] == 5
+        assert response.json()["stats"]["already_existed"] == 5
         mock_sync.assert_called_once_with(incident, force=True)
 
 
@@ -609,6 +609,7 @@ class TestIncidentAPIViews:
         assert Incident.objects.count() == 1
 
         incident = Incident.objects.first()
+        assert incident is not None
         assert incident.title == "New Incident"
         assert incident.severity == IncidentSeverity.P1
         assert incident.is_private is False
@@ -655,6 +656,7 @@ class TestIncidentAPIViews:
 
         assert response.status_code == 201
         incident = Incident.objects.first()
+        assert incident is not None
         assert incident.description == "This is a description"
         assert incident.impact_summary == "High impact"
         assert incident.status == IncidentStatus.MITIGATED
@@ -672,7 +674,7 @@ class TestIncidentAPIViews:
         }
         response = self.client.post("/api/incidents/", data, format="json")
         assert response.status_code == 400
-        assert "captain" in response.data
+        assert "captain" in response.json()
 
         # Missing reporter
         data = {
@@ -683,7 +685,7 @@ class TestIncidentAPIViews:
         }
         response = self.client.post("/api/incidents/", data, format="json")
         assert response.status_code == 400
-        assert "reporter" in response.data
+        assert "reporter" in response.json()
 
     def test_create_incident_provisions_user_from_slack(self):
         """Test creating incident with non-existent user auto-provisions from Slack"""
@@ -714,6 +716,8 @@ class TestIncidentAPIViews:
             mock_get_profile.assert_called_once_with("newperson@example.com")
 
         incident = Incident.objects.first()
+        assert incident is not None
+        assert incident.captain is not None
         assert incident.captain.email == "newperson@example.com"
         assert incident.captain.first_name == "New"
         assert incident.captain.last_name == "Person"
@@ -739,6 +743,8 @@ class TestIncidentAPIViews:
             assert response.status_code == 201
 
         incident = Incident.objects.first()
+        assert incident is not None
+        assert incident.captain is not None
         assert incident.captain.email == "unknown@example.com"
         assert incident.captain.first_name == ""
         assert incident.captain.last_name == ""
@@ -762,8 +768,8 @@ class TestIncidentAPIViews:
         response = self.client.get("/api/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
     def test_retrieve_api_incident(self):
         """Test GET /api/incidents/INC-{id}/ returns incident with proper format"""
@@ -780,7 +786,7 @@ class TestIncidentAPIViews:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/")
 
         assert response.status_code == 200
-        data = response.data
+        data = response.json()
         assert data["id"] == incident.incident_number
         assert data["title"] == "Test Incident"
         assert data["captain"] == self.captain.email
@@ -802,7 +808,7 @@ class TestIncidentAPIViews:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/")
 
         assert response.status_code == 200
-        data = response.data
+        data = response.json()
         assert data["captain"] is None
         assert data["reporter"] is None
 
@@ -1011,8 +1017,8 @@ class TestIncidentAPIViews:
         response = self.client.get("/api/incidents/")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        titles = [inc["title"] for inc in response.data["results"]]
+        assert response.json()["count"] == 2
+        titles = [inc["title"] for inc in response.json()["results"]]
         assert "Public" in titles
         assert "Private - captain" in titles
         assert "Private - other" not in titles
@@ -1580,10 +1586,10 @@ class TestTagListCreateAPIView:
         response = self.client.get("/api/tags/?type=AFFECTED_SERVICE")
 
         assert response.status_code == 200
-        assert len(response.data) == 2
-        assert "API" in response.data
-        assert "Database" in response.data
-        assert "Human Error" not in response.data
+        assert len(response.json()) == 2
+        assert "API" in response.json()
+        assert "Database" in response.json()
+        assert "Human Error" not in response.json()
 
     def test_list_root_cause_tags(self):
         Tag.objects.create(name="API", type=TagType.AFFECTED_SERVICE)
@@ -1594,10 +1600,10 @@ class TestTagListCreateAPIView:
         response = self.client.get("/api/tags/?type=ROOT_CAUSE")
 
         assert response.status_code == 200
-        assert len(response.data) == 2
-        assert "Human Error" in response.data
-        assert "Config Change" in response.data
-        assert "API" not in response.data
+        assert len(response.json()) == 2
+        assert "Human Error" in response.json()
+        assert "Config Change" in response.json()
+        assert "API" not in response.json()
 
     def test_list_tags_missing_type_param(self):
         self.client.force_authenticate(user=self.user)
@@ -1616,7 +1622,7 @@ class TestTagListCreateAPIView:
         response = self.client.get("/api/tags/?type=AFFECTED_SERVICE")
 
         assert response.status_code == 200
-        assert response.data == []
+        assert response.json() == []
 
     def test_create_tag(self):
         self.client.force_authenticate(user=self.user)
@@ -1627,8 +1633,8 @@ class TestTagListCreateAPIView:
         )
 
         assert response.status_code == 201
-        assert response.data["name"] == "New Tag"
-        assert response.data["type"] == "AFFECTED_SERVICE"
+        assert response.json()["name"] == "New Tag"
+        assert response.json()["type"] == "AFFECTED_SERVICE"
         assert Tag.objects.filter(
             name="New Tag", type=TagType.AFFECTED_SERVICE
         ).exists()
@@ -1642,8 +1648,8 @@ class TestTagListCreateAPIView:
         )
 
         assert response.status_code == 201
-        assert response.data["name"] == "Human Error"
-        assert response.data["type"] == "ROOT_CAUSE"
+        assert response.json()["name"] == "Human Error"
+        assert response.json()["type"] == "ROOT_CAUSE"
         assert Tag.objects.filter(name="Human Error", type=TagType.ROOT_CAUSE).exists()
 
     def test_create_tag_missing_name(self):
@@ -1685,7 +1691,7 @@ class TestTagListCreateAPIView:
         )
 
         assert response.status_code == 400
-        assert "cannot be created via API" in str(response.data)
+        assert "cannot be created via API" in str(response.json())
 
     def test_create_tag_duplicate_case_insensitive(self):
         Tag.objects.create(name="Database", type=TagType.AFFECTED_SERVICE)
@@ -1739,7 +1745,7 @@ class TestTagListCreateAPIView:
         response = self.client.get("/api/tags/?type=AFFECTED_SERVICE")
 
         assert response.status_code == 200
-        assert response.data == ["UsedTwice", "UsedOnce", "Unused"]
+        assert response.json() == ["UsedTwice", "UsedOnce", "Unused"]
 
 
 @pytest.mark.django_db
@@ -1776,7 +1782,7 @@ class TestIncidentStatusRetrieveAPIView:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/status/")
 
         assert response.status_code == 200
-        assert response.data == {
+        assert response.json() == {
             "id": incident.incident_number,
             "status": IncidentStatus.ACTIVE,
         }
@@ -1794,7 +1800,7 @@ class TestIncidentStatusRetrieveAPIView:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/status/")
 
         assert response.status_code == 200
-        assert response.data["status"] == IncidentStatus.MITIGATED
+        assert response.json()["status"] == IncidentStatus.MITIGATED
 
     def test_captain_can_read_private_incident_status_via_visibility(self):
         """Captain of a private incident has visibility, so no special perm needed."""
@@ -1810,7 +1816,7 @@ class TestIncidentStatusRetrieveAPIView:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/status/")
 
         assert response.status_code == 200
-        assert response.data["status"] == IncidentStatus.ACTIVE
+        assert response.json()["status"] == IncidentStatus.ACTIVE
 
     def test_user_without_visibility_or_perm_gets_404(self):
         """User who can't see a private incident and lacks the perm gets 404.
@@ -1845,7 +1851,7 @@ class TestIncidentStatusRetrieveAPIView:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/status/")
 
         assert response.status_code == 200
-        assert response.data == {
+        assert response.json() == {
             "id": incident.incident_number,
             "status": IncidentStatus.DONE,
         }
@@ -1868,7 +1874,7 @@ class TestIncidentStatusRetrieveAPIView:
         response = self.client.get(f"/api/incidents/{incident.incident_number}/status/")
 
         assert response.status_code == 200
-        assert response.data["status"] == IncidentStatus.ACTIVE
+        assert response.json()["status"] == IncidentStatus.ACTIVE
 
     def test_invalid_format_returns_400(self):
         self.client.force_authenticate(user=self.user)
@@ -1927,8 +1933,8 @@ class TestActionItemListView:
         response = self.client.get(self._url(self.incident.incident_number))
 
         assert response.status_code == 200
-        assert len(response.data) == 2
-        item = response.data[0]
+        assert len(response.json()) == 2
+        item = response.json()[0]
         assert item["linear_identifier"] == "ENG-1"
         assert item["title"] == "Fix the bug"
         assert item["status"] == "Todo"
@@ -1942,7 +1948,7 @@ class TestActionItemListView:
         response = self.client.get(self._url(self.incident.incident_number))
 
         assert response.status_code == 200
-        assert response.data == []
+        assert response.json() == []
 
     def test_nonexistent_incident_returns_404(self):
         self.client.force_authenticate(user=self.user)

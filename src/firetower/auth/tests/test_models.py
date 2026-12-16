@@ -2,7 +2,12 @@ import pytest
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 
-from firetower.auth.models import ExternalProfile, ExternalProfileType, UserProfile
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    UserProfile,
+    require_user_profile,
+)
 
 
 @pytest.mark.django_db
@@ -17,8 +22,8 @@ class TestUserProfile:
         )
 
         assert hasattr(user, "userprofile")
-        assert isinstance(user.userprofile, UserProfile)
-        assert user.userprofile.avatar_url == ""
+        assert isinstance(require_user_profile(user), UserProfile)
+        assert require_user_profile(user).avatar_url == ""
 
     def test_userprofile_str(self):
         """Test UserProfile string representation"""
@@ -29,7 +34,7 @@ class TestUserProfile:
             last_name="Doe",
         )
 
-        assert str(user.userprofile) == "John Doe"
+        assert str(require_user_profile(user)) == "John Doe"
 
     def test_userprofile_str_fallback_to_email(self):
         """Test UserProfile falls back to email if no full name"""
@@ -37,7 +42,7 @@ class TestUserProfile:
             username="iap_user_id_123", email="test@example.com"
         )
 
-        assert str(user.userprofile) == "test@example.com"
+        assert str(require_user_profile(user)) == "test@example.com"
 
     def test_user_incidents_property(self):
         """Test UserProfile.user_incidents returns incidents user is involved in"""
@@ -85,7 +90,7 @@ class TestUserProfile:
 
         # Check user_incidents property
         user_incident_ids = set(
-            user.userprofile.user_incidents.values_list("id", flat=True)
+            require_user_profile(user).user_incidents.values_list("id", flat=True)
         )
         assert len(user_incident_ids) == 3
         assert incident1.id in user_incident_ids
@@ -103,13 +108,19 @@ class TestUserProfile:
         )
 
         # Test generic method
-        retrieved = user.userprofile.get_external_profile(ExternalProfileType.SLACK)
+        retrieved = require_user_profile(user).get_external_profile(
+            ExternalProfileType.SLACK
+        )
         assert retrieved == slack_profile
+        assert retrieved is not None
         assert retrieved.external_id == "U12345"
 
         # Test non-existent profile
         assert (
-            user.userprofile.get_external_profile(ExternalProfileType.PAGERDUTY) is None
+            require_user_profile(user).get_external_profile(
+                ExternalProfileType.PAGERDUTY
+            )
+            is None
         )
 
     def test_get_slack_id(self):
@@ -117,28 +128,28 @@ class TestUserProfile:
         user = User.objects.create_user(username="test@example.com")
 
         # No Slack profile
-        assert user.userprofile.get_slack_id() is None
+        assert require_user_profile(user).get_slack_id() is None
 
         # Create Slack profile
         ExternalProfile.objects.create(
             user=user, type=ExternalProfileType.SLACK, external_id="U12345"
         )
 
-        assert user.userprofile.get_slack_id() == "U12345"
+        assert require_user_profile(user).get_slack_id() == "U12345"
 
     def test_get_pagerduty_id(self):
         """Test convenience method for getting PagerDuty ID"""
         user = User.objects.create_user(username="test@example.com")
 
         # No PagerDuty profile
-        assert user.userprofile.get_pagerduty_id() is None
+        assert require_user_profile(user).get_pagerduty_id() is None
 
         # Create PagerDuty profile
         ExternalProfile.objects.create(
             user=user, type=ExternalProfileType.PAGERDUTY, external_id="PXXXXXX"
         )
 
-        assert user.userprofile.get_pagerduty_id() == "PXXXXXX"
+        assert require_user_profile(user).get_pagerduty_id() == "PXXXXXX"
 
 
 @pytest.mark.django_db
@@ -183,9 +194,10 @@ class TestExternalProfile:
             user=user, type=ExternalProfileType.PAGERDUTY, external_id="PXXXXXX"
         )
 
-        assert user.external_profiles.count() == 2
-        assert slack in user.external_profiles.all()
-        assert pagerduty in user.external_profiles.all()
+        profiles = ExternalProfile.objects.filter(user=user)
+        assert profiles.count() == 2
+        assert slack in profiles
+        assert pagerduty in profiles
 
     def test_reverse_lookup_by_external_id(self):
         """Test finding user by their external ID"""

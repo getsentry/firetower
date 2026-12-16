@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
+from pytest_django import Settings
 
 from firetower.incidents.models import (
     ExternalLink,
@@ -152,7 +153,7 @@ class TestIncidentDetailUISerializer:
 @pytest.mark.django_db
 class TestIncidentWriteSerializerHooks:
     @pytest.fixture(autouse=True)
-    def enable_hooks(self, settings):
+    def enable_hooks(self, settings: Settings):
         settings.HOOKS_ENABLED = True
 
     def setup_method(self):
@@ -170,7 +171,7 @@ class TestIncidentWriteSerializerHooks:
         )
 
     @patch("firetower.incidents.serializers.on_incident_created")
-    def test_create_calls_on_incident_created(self, mock_hook):
+    def test_create_calls_on_incident_created(self, mock_hook: MagicMock):
         serializer = IncidentWriteSerializer(
             data={
                 "title": "Test",
@@ -186,7 +187,7 @@ class TestIncidentWriteSerializerHooks:
         )
 
     @patch("firetower.incidents.serializers.on_incident_created")
-    def test_create_forwards_create_status_channel_to_hook(self, mock_hook):
+    def test_create_forwards_create_status_channel_to_hook(self, mock_hook: MagicMock):
         serializer = IncidentWriteSerializer(
             data={
                 "title": "Test",
@@ -205,7 +206,7 @@ class TestIncidentWriteSerializerHooks:
     @patch("firetower.incidents.serializers.on_status_channel_requested")
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_with_create_status_channel_requests_status_channel(
-        self, mock_updated, mock_requested
+        self, mock_updated: MagicMock, mock_requested: MagicMock
     ):
         incident = Incident.objects.create(
             title="Test",
@@ -226,7 +227,7 @@ class TestIncidentWriteSerializerHooks:
     @patch("firetower.incidents.serializers.on_status_channel_requested")
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_without_create_status_channel_skips_request(
-        self, mock_updated, mock_requested
+        self, mock_updated: MagicMock, mock_requested: MagicMock
     ):
         incident = Incident.objects.create(
             title="Test",
@@ -242,7 +243,7 @@ class TestIncidentWriteSerializerHooks:
         mock_requested.assert_not_called()
 
     @patch("firetower.incidents.serializers.on_incident_created")
-    def test_create_forwards_alert_url_to_hook(self, mock_hook):
+    def test_create_forwards_alert_url_to_hook(self, mock_hook: MagicMock):
         serializer = IncidentWriteSerializer(
             data={
                 "title": "Test",
@@ -279,7 +280,7 @@ class TestIncidentWriteSerializerHooks:
     )
     @patch("firetower.incidents.serializers.on_status_channel_linked")
     def test_update_calls_on_status_channel_linked_when_link_changes(
-        self, mock_hook, existing_url, new_url, called
+        self, mock_hook: MagicMock, existing_url: str | None, new_url: str, called: bool
     ):
         incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P2)
         if existing_url:
@@ -296,7 +297,7 @@ class TestIncidentWriteSerializerHooks:
         assert mock_hook.called is called
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_calls_on_incident_updated_with_status(self, mock_hook):
+    def test_update_calls_on_incident_updated_with_status(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -326,7 +327,9 @@ class TestIncidentWriteSerializerHooks:
         [({"status": "Mitigated"}, True), ({"severity": "P2"}, False)],
     )
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_status_change_clears_nudge_snooze(self, mock_hook, data, cleared):
+    def test_status_change_clears_nudge_snooze(
+        self, mock_hook: MagicMock, data: dict[str, str], cleared: bool
+    ):
         snoozed_until = datetime(2026, 12, 1, tzinfo=UTC)
         incident = Incident.objects.create(
             title="Test",
@@ -342,7 +345,7 @@ class TestIncidentWriteSerializerHooks:
         assert incident.nudges_snoozed_until == (None if cleared else snoozed_until)
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_calls_on_incident_updated_with_severity(self, mock_hook):
+    def test_update_calls_on_incident_updated_with_severity(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P2,
@@ -367,7 +370,7 @@ class TestIncidentWriteSerializerHooks:
         )
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_calls_on_incident_updated_with_captain(self, mock_hook):
+    def test_update_calls_on_incident_updated_with_captain(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -396,7 +399,7 @@ class TestIncidentWriteSerializerHooks:
         )
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_no_hook_when_fields_unchanged(self, mock_hook):
+    def test_update_no_hook_when_fields_unchanged(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -421,7 +424,7 @@ class TestIncidentWriteSerializerHooks:
         )
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_passes_actor_from_request(self, mock_hook):
+    def test_update_passes_actor_from_request(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -442,7 +445,7 @@ class TestIncidentWriteSerializerHooks:
         assert mock_hook.call_args[1]["actor"] == self.captain
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_passes_actor_from_acting_user_context(self, mock_hook):
+    def test_update_passes_actor_from_acting_user_context(self, mock_hook: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -462,7 +465,7 @@ class TestIncidentWriteSerializerHooks:
         assert mock_hook.call_args[1]["actor"] == self.reporter
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_update_same_status_string_does_not_fire_hook(self, mock_slack):
+    def test_update_same_status_string_does_not_fire_hook(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -480,7 +483,7 @@ class TestIncidentWriteSerializerHooks:
         mock_slack.post_message.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_update_different_status_string_fires_hook(self, mock_slack):
+    def test_update_different_status_string_fires_hook(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         incident = Incident.objects.create(
             title="Test",
@@ -510,7 +513,7 @@ class TestIncidentWriteSerializerHooks:
 @pytest.mark.django_db
 class TestAutoComputeDowntime:
     @pytest.fixture(autouse=True)
-    def disable_hooks(self, settings):
+    def disable_hooks(self, settings: Settings):
         settings.HOOKS_ENABLED = False
 
     def setup_method(self):
@@ -523,7 +526,7 @@ class TestAutoComputeDowntime:
             email="reporter@example.com",
         )
 
-    def _base_data(self, **overrides):
+    def _base_data(self, **overrides: str):
         data = {
             "title": "Test",
             "severity": "P1",

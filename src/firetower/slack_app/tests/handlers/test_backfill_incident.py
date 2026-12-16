@@ -39,8 +39,10 @@ def test_schedule_retries_every_thirty_seconds():
     schedule = Schedule.objects.get(name="automatic_backfill_C_TEST")
     assert schedule.schedule_type == Schedule.CRON
     assert schedule.repeats == -1
+    assert schedule.next_run is not None
     assert schedule.next_run.second in (0, 30)
     assert now <= schedule.next_run <= now + timedelta(seconds=30)
+    assert schedule.kwargs is not None
     assert ast.literal_eval(schedule.kwargs) == {
         "channel_id": "C_TEST",
         "slack_user_id": "U_TEST",
@@ -90,10 +92,10 @@ class TestParseChannelIdFromArgs:
 
 @pytest.mark.django_db
 class TestBackfillSubcommandRouting:
-    def _make_body(self, text="", command="/ft"):
+    def _make_body(self, text: str = "", command: str = "/ft"):
         return {"text": text, "command": command}
 
-    def _make_command(self, command="/ft", text=""):
+    def _make_command(self, command: str = "/ft", text: str = ""):
         return {"command": command, "text": text}
 
     @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
@@ -101,7 +103,11 @@ class TestBackfillSubcommandRouting:
     @patch("firetower.slack_app.bolt.statsd")
     @patch("firetower.slack_app.bolt.close_old_connections")
     def test_backfill_routes_correctly(
-        self, _mock_close, mock_statsd, mock_get_bolt_app, mock_slack_svc
+        self,
+        _mock_close,
+        mock_statsd: MagicMock,
+        mock_get_bolt_app: MagicMock,
+        mock_slack_svc: MagicMock,
     ):
         mock_slack_svc.get_channel_info.return_value = {
             "id": "C_TEST",
@@ -126,7 +132,7 @@ class TestBackfillSubcommandRouting:
 class TestBackfillCommand:
     @patch("firetower.slack_app.bolt.get_bolt_app")
     @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
-    def test_opens_modal(self, mock_slack_svc, mock_get_bolt_app):
+    def test_opens_modal(self, mock_slack_svc: MagicMock, mock_get_bolt_app: MagicMock):
         mock_slack_svc.get_channel_info.return_value = {
             "id": "C_TEST",
             "name": f"{settings.PROJECT_KEY.lower()}-2050",
@@ -145,7 +151,7 @@ class TestBackfillCommand:
         assert view["callback_id"] == "backfill_incident_modal"
 
     @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
-    def test_rejects_non_incident_channel(self, mock_slack_svc):
+    def test_rejects_non_incident_channel(self, mock_slack_svc: MagicMock):
         mock_slack_svc.get_channel_info.return_value = {
             "id": "C_RANDOM",
             "name": "random-channel",
@@ -168,7 +174,10 @@ class TestBackfillCommand:
     @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
     @patch("firetower.slack_app.bolt.get_bolt_app")
     def test_retries_setup_on_already_linked_channel(
-        self, mock_get_bolt_app, mock_slack_svc, mock_sync
+        self,
+        mock_get_bolt_app: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_slack_svc.get_channel_info.return_value = {
             "id": "C_EXISTING",
@@ -205,7 +214,7 @@ class TestBackfillCommand:
         mock_slack_svc.add_bookmark.assert_called_once()
 
     @patch("firetower.slack_app.handlers.backfill_incident._slack_service")
-    def test_channel_from_args(self, mock_slack_svc):
+    def test_channel_from_args(self, mock_slack_svc: MagicMock):
         mock_slack_svc.get_channel_info.return_value = {
             "id": "CARG12345",
             "name": f"{settings.PROJECT_KEY.lower()}-2050",
@@ -269,14 +278,14 @@ class TestBackfillSubmission:
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_automatic_backfill_retries_and_recovers(
         self,
-        mock_hook,
-        mock_allocate,
-        mock_adopt_serializer,
-        mock_populate,
-        mock_adopt,
-        mock_get_user,
-        mock_slack,
-        mock_sync,
+        mock_hook: MagicMock,
+        mock_allocate: MagicMock,
+        mock_adopt_serializer: MagicMock,
+        mock_populate: MagicMock,
+        mock_adopt: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.side_effect = [
             OperationalError,
@@ -312,7 +321,9 @@ class TestBackfillSubmission:
             },
         )
         schedule = Schedule.objects.filter(name="automatic_backfill_C_TEST")
-        kwargs = ast.literal_eval(schedule.get().kwargs)
+        kwargs_text = schedule.get().kwargs
+        assert kwargs_text is not None
+        kwargs = ast.literal_eval(kwargs_text)
         for _ in range(2):
             retry_backfill(**kwargs)
             assert not Incident.objects.exists()
@@ -348,7 +359,9 @@ class TestBackfillSubmission:
 
     @patch.object(backfill_incident, "_setup_channel_for_incident")
     @patch.object(backfill_incident, "_slack_service")
-    def test_manual_backfill_wins_before_retry(self, mock_slack, mock_setup):
+    def test_manual_backfill_wins_before_retry(
+        self, mock_slack: MagicMock, mock_setup: MagicMock
+    ):
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C_TEST"
         mock_slack.get_channel_info.return_value = {
             "name": "inc-fallback",
@@ -364,7 +377,7 @@ class TestBackfillSubmission:
         assert not Schedule.objects.filter(name="automatic_backfill_C_TEST").exists()
         mock_setup.assert_called_once()
 
-    def _build_view(self, channel_id="C_TEST", title="Test Backfill"):
+    def _build_view(self, channel_id: str = "C_TEST", title: str = "Test Backfill"):
         return {
             "private_metadata": channel_id,
             "state": {
@@ -388,7 +401,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_creates_incident_and_links_channel(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -431,7 +448,7 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_bot_cant_join_still_creates_incident(
-        self, mock_hook, mock_get_user, mock_slack_svc
+        self, mock_hook: MagicMock, mock_get_user: MagicMock, mock_slack_svc: MagicMock
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -472,7 +489,7 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_skips_setup_for_archived_channel(
-        self, mock_hook, mock_get_user, mock_slack_svc
+        self, mock_hook: MagicMock, mock_get_user: MagicMock, mock_slack_svc: MagicMock
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -508,7 +525,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_renames_channel_when_name_does_not_match(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -542,7 +563,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_rename_failure_posts_in_channel(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -583,7 +608,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_skips_rename_when_name_already_matches(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -591,7 +620,7 @@ class TestBackfillSubmission:
         )
         mock_slack_svc.join_channel.return_value = True
 
-        def channel_info_matching_incident(channel_id):
+        def channel_info_matching_incident(channel_id: str):
             try:
                 incident = Incident.objects.get(title="Test Backfill")
                 name = incident.incident_number.lower()
@@ -622,7 +651,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_defaults_to_private_when_channel_info_unavailable(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -649,7 +682,11 @@ class TestBackfillSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_created")
     def test_retries_channel_info_after_join_when_initial_fetch_failed(
-        self, mock_hook, mock_get_user, mock_slack_svc, mock_sync
+        self,
+        mock_hook: MagicMock,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (
@@ -693,7 +730,7 @@ class TestBackfillSubmission:
     @patch(
         "firetower.slack_app.handlers.backfill_incident.get_or_create_user_from_slack_id"
     )
-    def test_unknown_user_sends_dm(self, mock_get_user):
+    def test_unknown_user_sends_dm(self, mock_get_user: MagicMock):
         mock_get_user.return_value = None
 
         ack = MagicMock()
@@ -726,13 +763,13 @@ class TestBackfillSubmission:
     )
     def test_adopt_path_populates_linear_parent(
         self,
-        mock_get_user,
-        mock_slack_svc,
-        mock_sync,
-        mock_allocate,
-        mock_populate,
-        mock_enabled,
-        mock_enabled_serializer,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_sync: MagicMock,
+        mock_allocate: MagicMock,
+        mock_populate: MagicMock,
+        mock_enabled: MagicMock,
+        mock_enabled_serializer: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_allocate.return_value = AllocatedIdentity(
@@ -778,11 +815,11 @@ class TestBackfillSubmission:
     )
     def test_linear_unavailable_dms_retry_and_creates_no_incident(
         self,
-        mock_get_user,
-        mock_slack_svc,
-        mock_allocate,
-        mock_enabled,
-        mock_enabled_serializer,
+        mock_get_user: MagicMock,
+        mock_slack_svc: MagicMock,
+        mock_allocate: MagicMock,
+        mock_enabled: MagicMock,
+        mock_enabled_serializer: MagicMock,
     ):
         mock_get_user.return_value = self.user
         mock_slack_svc.build_channel_url.return_value = (

@@ -1,8 +1,11 @@
+from collections.abc import Callable
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings as django_settings
 from django.core.exceptions import ImproperlyConfigured
+from pytest_django import Settings
 
 from firetower.incidents.allocation import (
     PLACEHOLDER_TITLE,
@@ -33,7 +36,7 @@ def _identifier(n: int) -> str:
     return f"{django_settings.PROJECT_KEY}-{n}"
 
 
-def _placeholder(n: int, *, title: str = PLACEHOLDER_TITLE) -> dict:
+def _placeholder(n: int, *, title: str = PLACEHOLDER_TITLE) -> dict[str, Any]:
     return {
         "id": f"uuid-{n}",
         "identifier": _identifier(n),
@@ -48,10 +51,12 @@ def _set_counter(next_id: int) -> None:
 
 
 def _make_linear(
-    get_issue_map: dict[str, dict | None] | None = None,
+    get_issue_map: dict[str, dict[str, Any] | None] | None = None,
     *,
-    get_issue_side_effect=None,
-    created_issue: dict | None = None,
+    get_issue_side_effect: Callable[..., dict[str, Any] | None]
+    | Exception
+    | None = None,
+    created_issue: dict[str, Any] | None = None,
 ) -> MagicMock:
     linear = MagicMock()
     if get_issue_side_effect is not None:
@@ -59,7 +64,7 @@ def _make_linear(
     else:
         mapping = get_issue_map or {}
 
-        def _get_issue(identifier, *, raise_on_error=False):
+        def _get_issue(identifier: str, *, raise_on_error: bool = False):
             return mapping.get(identifier)
 
         linear.get_issue.side_effect = _get_issue
@@ -68,7 +73,7 @@ def _make_linear(
 
 
 @pytest.fixture
-def adopt_enabled(settings):
+def adopt_enabled(settings: Settings) -> Settings:
     settings.LINEAR = {
         "SYNC_IDENTIFIERS": True,
         "INCIDENT_ADOPT_ON_CREATE": True,
@@ -86,19 +91,19 @@ def _patch_linear(linear: MagicMock):
 
 
 class TestAdoptOnCreateEnabled:
-    def test_disabled_when_linear_unset(self, settings):
+    def test_disabled_when_linear_unset(self, settings: Settings):
         settings.LINEAR = None
         assert adopt_on_create_enabled() is False
 
-    def test_disabled_without_sync_identifiers(self, settings):
+    def test_disabled_without_sync_identifiers(self, settings: Settings):
         settings.LINEAR = {"INCIDENT_ADOPT_ON_CREATE": True}
         assert adopt_on_create_enabled() is False
 
-    def test_disabled_without_adopt_flag(self, settings):
+    def test_disabled_without_adopt_flag(self, settings: Settings):
         settings.LINEAR = {"SYNC_IDENTIFIERS": True}
         assert adopt_on_create_enabled() is False
 
-    def test_enabled_when_both_set(self, settings):
+    def test_enabled_when_both_set(self, settings: Settings):
         settings.LINEAR = {"SYNC_IDENTIFIERS": True, "INCIDENT_ADOPT_ON_CREATE": True}
         assert adopt_on_create_enabled() is True
 
@@ -113,7 +118,7 @@ class TestLooksLikePlaceholder:
 
 @pytest.mark.django_db
 class TestAllocateFlagOff:
-    def test_returns_counter_id_and_empty_linear(self, settings):
+    def test_returns_counter_id_and_empty_linear(self, settings: Settings):
         settings.LINEAR = None
         _set_counter(2100)
 
@@ -125,7 +130,7 @@ class TestAllocateFlagOff:
 
 @pytest.mark.django_db
 class TestAllocateClaim:
-    def test_claims_clean_matching_placeholder(self, adopt_enabled):
+    def test_claims_clean_matching_placeholder(self, adopt_enabled: Settings):
         _set_counter(2334)
         linear = _make_linear({_identifier(2334): _placeholder(2334)})
 
@@ -141,7 +146,7 @@ class TestAllocateClaim:
 
 @pytest.mark.django_db
 class TestAllocateSkips:
-    def test_alias_skip_then_claim(self, adopt_enabled):
+    def test_alias_skip_then_claim(self, adopt_enabled: Settings):
         _set_counter(2334)
         aliased = {
             "id": "uuid-moved",
@@ -160,7 +165,7 @@ class TestAllocateSkips:
         assert identity.inc_id == 2335
         assert IncidentCounter.objects.get(pk=1).next_id == 2336
 
-    def test_used_id_skip_then_claim(self, adopt_enabled):
+    def test_used_id_skip_then_claim(self, adopt_enabled: Settings):
         _set_counter(2400)
         Incident.objects.create(id=2400, title="Existing", severity=IncidentSeverity.P2)
         linear = _make_linear(
@@ -176,7 +181,7 @@ class TestAllocateSkips:
         assert identity.inc_id == 2401
         assert IncidentCounter.objects.get(pk=1).next_id == 2402
 
-    def test_stray_non_placeholder_skip_then_claim(self, adopt_enabled):
+    def test_stray_non_placeholder_skip_then_claim(self, adopt_enabled: Settings):
         _set_counter(2350)
         stray = _placeholder(2350, title="A real incident that lives at this id")
         linear = _make_linear(
@@ -193,7 +198,7 @@ class TestAllocateSkips:
 
 @pytest.mark.django_db
 class TestAllocateCreateAdopt:
-    def test_not_found_creates_and_adopts_equal_id(self, adopt_enabled):
+    def test_not_found_creates_and_adopts_equal_id(self, adopt_enabled: Settings):
         _set_counter(2353)
         created = {
             "id": "uuid-new",
@@ -213,7 +218,7 @@ class TestAllocateCreateAdopt:
             PLACEHOLDER_TITLE, "", "team-1", "proj-1"
         )
 
-    def test_not_found_creates_and_adopts_higher_id(self, adopt_enabled):
+    def test_not_found_creates_and_adopts_higher_id(self, adopt_enabled: Settings):
         _set_counter(2353)
         created = {
             "id": "uuid-new",
@@ -228,7 +233,7 @@ class TestAllocateCreateAdopt:
         assert identity.inc_id == 2360
         assert IncidentCounter.objects.get(pk=1).next_id == 2361
 
-    def test_skip_budget_valve_falls_through_to_create(self, adopt_enabled):
+    def test_skip_budget_valve_falls_through_to_create(self, adopt_enabled: Settings):
         _set_counter(2400)
         aliased = {
             "id": "uuid-moved",
@@ -255,9 +260,9 @@ class TestAllocateCreateAdopt:
         assert IncidentCounter.objects.get(pk=1).next_id == 2501
         linear.create_issue.assert_called_once()
 
-    def test_full_landmine_walk_then_adopt(self, adopt_enabled):
+    def test_full_landmine_walk_then_adopt(self, adopt_enabled: Settings):
         _set_counter(2334)
-        aliased_map: dict[str, dict | None] = {}
+        aliased_map: dict[str, dict[str, Any] | None] = {}
         for n in range(2334, 2340):
             aliased_map[_identifier(n)] = {
                 "id": f"uuid-moved-{n}",
@@ -283,7 +288,7 @@ class TestAllocateCreateAdopt:
 
 @pytest.mark.django_db
 class TestAllocateUnavailable:
-    def test_get_issue_error_raises_and_leaves_counter(self, adopt_enabled):
+    def test_get_issue_error_raises_and_leaves_counter(self, adopt_enabled: Settings):
         _set_counter(2334)
         linear = _make_linear(get_issue_side_effect=LinearError("boom"))
 
@@ -292,7 +297,7 @@ class TestAllocateUnavailable:
 
         assert IncidentCounter.objects.get(pk=1).next_id == 2334
 
-    def test_create_failure_raises_and_leaves_counter(self, adopt_enabled):
+    def test_create_failure_raises_and_leaves_counter(self, adopt_enabled: Settings):
         _set_counter(2353)
         linear = _make_linear({}, created_issue=None)
 
@@ -301,7 +306,7 @@ class TestAllocateUnavailable:
 
         assert IncidentCounter.objects.get(pk=1).next_id == 2353
 
-    def test_minted_below_counter_raises(self, adopt_enabled):
+    def test_minted_below_counter_raises(self, adopt_enabled: Settings):
         _set_counter(2360)
         created = {
             "id": "uuid-new",
@@ -315,7 +320,7 @@ class TestAllocateUnavailable:
 
         assert IncidentCounter.objects.get(pk=1).next_id == 2360
 
-    def test_non_project_identifier_raises(self, adopt_enabled):
+    def test_non_project_identifier_raises(self, adopt_enabled: Settings):
         _set_counter(2353)
         created = {
             "id": "uuid-new",
@@ -333,7 +338,7 @@ class TestAllocateUnavailable:
 @pytest.mark.django_db
 class TestAllocateAtomicTripwire:
     def test_asserts_when_run_inside_enclosing_transaction(
-        self, adopt_enabled, monkeypatch
+        self, adopt_enabled: Settings, monkeypatch: pytest.MonkeyPatch
     ):
         # Drop the pytest marker so the tripwire is armed; the test itself runs
         # inside pytest's wrapping transaction, standing in for an enclosing
@@ -348,7 +353,7 @@ class TestAllocateAtomicTripwire:
 
 @pytest.mark.django_db
 class TestAllocateSerialization:
-    def test_sequential_allocations_get_distinct_ids(self, adopt_enabled):
+    def test_sequential_allocations_get_distinct_ids(self, adopt_enabled: Settings):
         # Verifies that two SEQUENTIAL allocate calls advance the counter and
         # get distinct ids. This does NOT exercise real concurrent contention
         # of the select_for_update row lock: pytest wraps each test in a single
@@ -374,7 +379,7 @@ class TestAllocateSerialization:
 
 @pytest.mark.django_db
 class TestCreateAndAdoptPlaceholderNoSideEffects:
-    def test_no_db_or_counter_writes(self, adopt_enabled):
+    def test_no_db_or_counter_writes(self, adopt_enabled: Settings):
         _set_counter(2400)
         linear = _make_linear(
             {},
@@ -395,19 +400,21 @@ class TestCreateAndAdoptPlaceholderNoSideEffects:
 
 @pytest.mark.django_db
 class TestSaveGuard:
-    def test_raises_when_adopt_enabled_and_id_missing(self, adopt_enabled):
+    def test_raises_when_adopt_enabled_and_id_missing(self, adopt_enabled: Settings):
         incident = Incident(title="Test", severity=IncidentSeverity.P1)
         with pytest.raises(ImproperlyConfigured):
             incident.save()
 
-    def test_uses_counter_when_adopt_disabled(self, settings):
+    def test_uses_counter_when_adopt_disabled(self, settings: Settings):
         settings.LINEAR = None
         _set_counter(2200)
         incident = Incident(title="Test", severity=IncidentSeverity.P1)
         incident.save()
         assert incident.id == 2200
 
-    def test_explicit_id_bypasses_guard_when_adopt_enabled(self, adopt_enabled):
+    def test_explicit_id_bypasses_guard_when_adopt_enabled(
+        self, adopt_enabled: Settings
+    ):
         incident = Incident(id=2500, title="Test", severity=IncidentSeverity.P1)
         incident.save()
         assert incident.id == 2500
@@ -415,7 +422,7 @@ class TestSaveGuard:
 
 @pytest.mark.django_db
 class TestSerializerAllocation:
-    def _serializer_data(self) -> dict:
+    def _serializer_data(self) -> dict[str, Any]:
         return {
             "title": "Serializer Incident",
             "severity": "P2",
@@ -424,7 +431,9 @@ class TestSerializerAllocation:
         }
 
     @patch("firetower.incidents.serializers.allocate_incident_identity")
-    def test_injects_id_uuid_and_stashes_identity(self, mock_allocate, adopt_enabled):
+    def test_injects_id_uuid_and_stashes_identity(
+        self, mock_allocate: MagicMock, adopt_enabled: Settings
+    ):
         identity = AllocatedIdentity(2500, "uuid-abc", "https://linear.app/issue/x")
         mock_allocate.return_value = identity
 
@@ -439,7 +448,9 @@ class TestSerializerAllocation:
         assert incident._allocated_identity is identity
 
     @patch("firetower.incidents.serializers.allocate_incident_identity")
-    def test_flag_off_skips_allocator_and_uses_counter(self, mock_allocate, settings):
+    def test_flag_off_skips_allocator_and_uses_counter(
+        self, mock_allocate: MagicMock, settings: Settings
+    ):
         # Flag off: the serializer must NOT call the allocator. The id is
         # assigned by Incident.save() inside its own atomic block (gapless on
         # rollback), and no Linear parent is set.
@@ -460,7 +471,9 @@ class TestSerializerAllocation:
         "firetower.incidents.serializers.allocate_incident_identity",
         side_effect=LinearUnavailable,
     )
-    def test_linear_unavailable_propagates(self, mock_allocate, adopt_enabled):
+    def test_linear_unavailable_propagates(
+        self, mock_allocate: MagicMock, adopt_enabled: Settings
+    ):
         serializer = IncidentWriteSerializer(
             data=self._serializer_data(), context={"skip_hooks": True}
         )
@@ -471,7 +484,7 @@ class TestSerializerAllocation:
 
 @pytest.mark.django_db
 class TestPopulateLinearParent:
-    def _incident(self, settings) -> Incident:
+    def _incident(self, settings: Settings) -> Incident:
         settings.LINEAR = {"TEAM_ID": "team-1"}
         incident = Incident.objects.create(
             title="Populate me", severity=IncidentSeverity.P2
@@ -482,7 +495,7 @@ class TestPopulateLinearParent:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_updates_by_uuid_never_by_identifier(
-        self, mock_get_linear, mock_slack, settings
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         incident = self._incident(settings)
         linear = mock_get_linear.return_value
@@ -504,7 +517,9 @@ class TestPopulateLinearParent:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_idempotent_external_link(self, mock_get_linear, mock_slack, settings):
+    def test_idempotent_external_link(
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         incident = self._incident(settings)
         mock_get_linear.return_value.get_workflow_states.return_value = {}
 
@@ -515,11 +530,15 @@ class TestPopulateLinearParent:
             incident=incident, type=ExternalLinkType.LINEAR
         )
         assert links.count() == 1
-        assert links.first().url == "https://linear.app/issue/y"
+        link = links.first()
+        assert link is not None
+        assert link.url == "https://linear.app/issue/y"
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_non_fatal_when_update_raises(self, mock_get_linear, mock_slack, settings):
+    def test_non_fatal_when_update_raises(
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         incident = self._incident(settings)
         linear = mock_get_linear.return_value
         linear.get_workflow_states.return_value = {}
@@ -532,7 +551,9 @@ class TestPopulateLinearParent:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_no_bookmark_without_channel(self, mock_get_linear, mock_slack, settings):
+    def test_no_bookmark_without_channel(
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         incident = self._incident(settings)
         mock_get_linear.return_value.get_workflow_states.return_value = {}
 
@@ -551,7 +572,9 @@ class TestCreateLinearParentIssueAdoptPath:
         return incident
 
     @patch("firetower.incidents.hooks.populate_linear_parent")
-    def test_uses_stashed_identity_url(self, mock_populate, adopt_enabled):
+    def test_uses_stashed_identity_url(
+        self, mock_populate: MagicMock, adopt_enabled: Settings
+    ):
         incident = self._incident()
         incident._allocated_identity = AllocatedIdentity(
             2500, "uuid-verified", "https://linear.app/issue/x"
@@ -566,7 +589,10 @@ class TestCreateLinearParentIssueAdoptPath:
     @patch("firetower.incidents.hooks.populate_linear_parent")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_falls_back_to_get_issue_for_url(
-        self, mock_get_linear, mock_populate, adopt_enabled
+        self,
+        mock_get_linear: MagicMock,
+        mock_populate: MagicMock,
+        adopt_enabled: Settings,
     ):
         incident = self._incident()
         mock_get_linear.return_value.get_issue.return_value = {
@@ -584,7 +610,11 @@ class TestCreateLinearParentIssueAdoptPath:
     @patch("firetower.incidents.hooks.claim_linear_issue")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_flag_on_no_parent_id_backfills_via_legacy_claim(
-        self, mock_get_linear, mock_claim, mock_populate, adopt_enabled
+        self,
+        mock_get_linear: MagicMock,
+        mock_claim: MagicMock,
+        mock_populate: MagicMock,
+        adopt_enabled: Settings,
     ):
         # Flag on + no linear_parent_issue_id is the backfill case
         # (sync_action_items_from_linear on an incident predating Linear

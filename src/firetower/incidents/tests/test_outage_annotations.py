@@ -1,7 +1,9 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
+from pytest_django import Settings
 
 from firetower.incidents.models import Incident, IncidentSeverity, Tag, TagType
 from firetower.incidents.outage_annotations import (
@@ -21,10 +23,10 @@ _CREATE = (
 )
 
 
-def _incident(*, data_loss: bool = True, **fields) -> Incident:
+def _incident(*, data_loss: bool = True, **fields: object) -> Incident:
     now = timezone.now()
-    fields.setdefault("time_started", now - timezone.timedelta(minutes=60))
-    fields.setdefault("time_mitigated", now - timezone.timedelta(minutes=10))
+    fields.setdefault("time_started", now - timedelta(minutes=60))
+    fields.setdefault("time_mitigated", now - timedelta(minutes=10))
     incident = Incident.objects.create(
         title="Test", severity=IncidentSeverity.P0, **fields
     )
@@ -38,7 +40,9 @@ def _incident(*, data_loss: bool = True, **fields) -> Incident:
 
 @pytest.mark.django_db
 class TestCreateOutageAnnotationIfDataLoss:
-    def test_fires_with_milestone_window_and_incident_tag_only(self, settings):
+    def test_fires_with_milestone_window_and_incident_tag_only(
+        self, settings: Settings
+    ):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
         incident = _incident()
 
@@ -52,7 +56,7 @@ class TestCreateOutageAnnotationIfDataLoss:
         assert kwargs["start_timestamp"] == incident.time_started
         assert kwargs["end_timestamp"] == incident.time_mitigated
 
-    def test_region_in_text_not_in_tags(self, settings):
+    def test_region_in_text_not_in_tags(self, settings: Settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
         incident = _incident()
         incident.affected_region_tags.add(
@@ -67,7 +71,7 @@ class TestCreateOutageAnnotationIfDataLoss:
         assert kwargs["title"] == "Sentry Outage in US EAST"
         assert "US EAST" in kwargs["description"]
 
-    def test_falls_back_when_milestones_missing(self, settings):
+    def test_falls_back_when_milestones_missing(self, settings: Settings):
         settings.SENTRY_ANNOTATIONS = MOCK_CONFIG
         incident = _incident(time_started=None, time_mitigated=None)
 
@@ -79,7 +83,7 @@ class TestCreateOutageAnnotationIfDataLoss:
         assert kwargs["start_timestamp"] == incident.created_at
         assert kwargs["end_timestamp"] > kwargs["start_timestamp"]
 
-    def test_match_is_case_insensitive(self, settings):
+    def test_match_is_case_insensitive(self, settings: Settings):
         settings.SENTRY_ANNOTATIONS = {
             **MOCK_CONFIG,
             "DATA_LOSS_IMPACT_TAG": "DATA-LOSS",
@@ -99,7 +103,12 @@ class TestCreateOutageAnnotationIfDataLoss:
         ],
         ids=["no_data_loss_tag", "private", "unconfigured"],
     )
-    def test_does_not_fire(self, settings, config, incident_kwargs):
+    def test_does_not_fire(
+        self,
+        settings: Settings,
+        config: dict[str, str] | None,
+        incident_kwargs: dict[str, bool],
+    ):
         settings.SENTRY_ANNOTATIONS = config
 
         with patch(_CREATE) as mock_create:

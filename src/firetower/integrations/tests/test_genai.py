@@ -13,6 +13,7 @@ from firetower.integrations.services.notion import (
     _convert_markdown_to_notion_blocks,
     _parse_timestamps_to_rich_text,
 )
+from firetower.testing import as_mock
 
 
 class TestParseTimestampsToRichText:
@@ -110,7 +111,7 @@ class TestConvertMarkdownToNotionBlocks:
 
 class TestAddTimelineToPage:
     @pytest.fixture
-    def notion(self):
+    def notion(self) -> NotionService:
         svc = NotionService(
             integration_token="test-key",
             database_id="db-id",
@@ -118,9 +119,9 @@ class TestAddTimelineToPage:
         svc.client = MagicMock()
         return svc
 
-    def test_appends_toggle_then_timeline_blocks(self, notion):
+    def test_appends_toggle_then_timeline_blocks(self, notion: NotionService):
         toggle_id = "toggle-block-id"
-        notion.client.blocks.children.append.return_value = {
+        as_mock(notion.client).blocks.children.append.return_value = {
             "results": [{"id": toggle_id}]
         }
 
@@ -128,7 +129,7 @@ class TestAddTimelineToPage:
             "page-id", "## Timeline\n- [2024-01-15 14:30 UTC] - event"
         )
 
-        calls = notion.client.blocks.children.append.call_args_list
+        calls = as_mock(notion.client).blocks.children.append.call_args_list
         assert len(calls) == 2
         # First call creates the toggle on the page
         first_call = calls[0]
@@ -141,14 +142,14 @@ class TestAddTimelineToPage:
         second_call = calls[1]
         assert second_call.kwargs["block_id"] == toggle_id
 
-    def test_raises_if_toggle_append_fails(self, notion):
-        notion.client.blocks.children.append.return_value = None
+    def test_raises_if_toggle_append_fails(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.return_value = None
 
         with pytest.raises(RuntimeError, match="Failed to append AI timeline toggle"):
             notion.add_timeline_to_page("page-id", "## Timeline\n- event")
 
-    def test_batches_many_blocks(self, notion):
-        notion.client.blocks.children.append.return_value = {
+    def test_batches_many_blocks(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.return_value = {
             "results": [{"id": "toggle-id"}]
         }
         # 90 bullet lines -> should exceed _BLOCK_CHILD_LIMIT (85) and batch
@@ -156,12 +157,12 @@ class TestAddTimelineToPage:
 
         notion.add_timeline_to_page("page-id", md)
 
-        calls = notion.client.blocks.children.append.call_args_list
+        calls = as_mock(notion.client).blocks.children.append.call_args_list
         # toggle create + 2 batches (85 + 5)
         assert len(calls) == 3
 
 
-def _make_response(text):
+def _make_response(text: str | None):
     """Build a mock mirroring openrouter ChatResult -> choices[0].message.content."""
     message = MagicMock()
     message.content = text
@@ -174,7 +175,7 @@ def _make_response(text):
 
 class TestGenAIService:
     @pytest.fixture
-    def genai_service(self):
+    def genai_service(self) -> GenAIService:
         with patch(
             "firetower.integrations.services.genai.GenAIService.__init__",
             return_value=None,
@@ -184,7 +185,7 @@ class TestGenAIService:
             svc._client = MagicMock()
             return svc
 
-    def _make_messages(self, n=2):
+    def _make_messages(self, n: int = 2):
         return [
             {
                 "author": f"user{i}@sentry.io",
@@ -196,31 +197,37 @@ class TestGenAIService:
             for i in range(n)
         ]
 
-    def test_does_not_request_zero_data_retention_provider(self, genai_service):
-        genai_service._client.chat.send.return_value = _make_response("timeline")
+    def test_does_not_request_zero_data_retention_provider(
+        self, genai_service: GenAIService
+    ):
+        as_mock(genai_service._client.chat.send).return_value = _make_response(
+            "timeline"
+        )
         genai_service.generate_timeline(self._make_messages())
-        assert "provider" not in genai_service._client.chat.send.call_args.kwargs
+        assert (
+            "provider" not in as_mock(genai_service._client.chat.send).call_args.kwargs
+        )
 
-    def test_returns_timeline_text(self, genai_service):
-        genai_service._client.chat.send.return_value = _make_response(
+    def test_returns_timeline_text(self, genai_service: GenAIService):
+        as_mock(genai_service._client.chat.send).return_value = _make_response(
             "## Timeline\n- [2024-01-15 14:00 UTC] - event"
         )
         result = genai_service.generate_timeline(self._make_messages())
         assert result is not None
         assert "Timeline" in result
 
-    def test_returns_none_for_empty_messages(self, genai_service):
+    def test_returns_none_for_empty_messages(self, genai_service: GenAIService):
         result = genai_service.generate_timeline([])
         assert result is None
-        genai_service._client.chat.send.assert_not_called()
+        as_mock(genai_service._client.chat.send).assert_not_called()
 
-    def test_returns_none_on_empty_response(self, genai_service):
-        genai_service._client.chat.send.return_value = _make_response(None)
+    def test_returns_none_on_empty_response(self, genai_service: GenAIService):
+        as_mock(genai_service._client.chat.send).return_value = _make_response(None)
         result = genai_service.generate_timeline(self._make_messages())
         assert result is None
 
-    def test_handles_curly_braces_in_messages(self, genai_service):
-        genai_service._client.chat.send.return_value = _make_response(
+    def test_handles_curly_braces_in_messages(self, genai_service: GenAIService):
+        as_mock(genai_service._client.chat.send).return_value = _make_response(
             "## Timeline\n- [2024-01-15 14:00 UTC] - event"
         )
         messages = [
@@ -235,23 +242,25 @@ class TestGenAIService:
         result = genai_service.generate_timeline(messages)
         assert result is not None
 
-    def test_returns_none_on_exception(self, genai_service):
-        genai_service._client.chat.send.side_effect = RuntimeError("API down")
+    def test_returns_none_on_exception(self, genai_service: GenAIService):
+        as_mock(genai_service._client.chat.send).side_effect = RuntimeError("API down")
         result = genai_service.generate_timeline(self._make_messages())
         assert result is None
 
-    def test_includes_incident_summary_in_prompt(self, genai_service):
-        genai_service._client.chat.send.return_value = _make_response("timeline")
+    def test_includes_incident_summary_in_prompt(self, genai_service: GenAIService):
+        as_mock(genai_service._client.chat.send).return_value = _make_response(
+            "timeline"
+        )
         genai_service.generate_timeline(
             self._make_messages(), incident_summary="DB outage"
         )
-        call_args = genai_service._client.chat.send.call_args
+        call_args = as_mock(genai_service._client.chat.send).call_args
         assert "DB outage" in call_args.kwargs["messages"][0].content
 
-    def test_includes_all_thread_replies(self, genai_service):
+    def test_includes_all_thread_replies(self, genai_service: GenAIService):
         # SlackService.get_thread_replies already strips the parent message, so
         # replies contains only real replies and no [1:] skip is needed.
-        genai_service._client.chat.send.return_value = _make_response("t")
+        as_mock(genai_service._client.chat.send).return_value = _make_response("t")
         messages = [
             {
                 "author": "a@sentry.io",
@@ -273,9 +282,11 @@ class TestGenAIService:
             }
         ]
         genai_service.generate_timeline(messages)
-        contents = genai_service._client.chat.send.call_args.kwargs["messages"][
-            0
-        ].content
+        contents = (
+            as_mock(genai_service._client.chat.send)
+            .call_args.kwargs["messages"][0]
+            .content
+        )
         assert "first reply" in contents
         assert "second reply" in contents
 

@@ -1,7 +1,9 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.contrib.auth.models import User
 
+from firetower.incidents.models import Incident
 from firetower.slack_app.bolt import handle_command
 from firetower.slack_app.handlers.captain import (
     handle_captain_command,
@@ -13,7 +15,7 @@ from .conftest import CHANNEL_ID
 
 @pytest.mark.django_db
 class TestCaptainCommand:
-    def test_opens_modal(self, incident):
+    def test_opens_modal(self, incident: Incident):
         ack = MagicMock()
         body = {
             "channel_id": CHANNEL_ID,
@@ -30,7 +32,7 @@ class TestCaptainCommand:
             view = mock_app.return_value.client.views_open.call_args[1]["view"]
             assert view["callback_id"] == "captain_incident_modal"
 
-    def test_prefills_current_captain(self, user, incident):
+    def test_prefills_current_captain(self, user: User, incident: Incident):
         ack = MagicMock()
         body = {
             "channel_id": CHANNEL_ID,
@@ -46,7 +48,7 @@ class TestCaptainCommand:
             captain_element = view["blocks"][0]["element"]
             assert captain_element["initial_user"] == "U_CAPTAIN"
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN", "trigger_id": "T123"}
         command = {"command": "/ft"}
@@ -57,7 +59,7 @@ class TestCaptainCommand:
         ack.assert_called_once()
         assert "Could not find" in respond.call_args[0][0]
 
-    def test_no_trigger_id(self, incident):
+    def test_no_trigger_id(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID}
         command = {"command": "/ft"}
@@ -75,7 +77,12 @@ class TestCaptainSubmission:
     @patch("firetower.incidents.serializers.on_incident_updated")
     @patch("firetower.slack_app.handlers.captain.get_or_create_user_from_slack_id")
     def test_sets_captain(
-        self, mock_get_user, mock_hook, mock_slack_service, user, incident
+        self,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        mock_slack_service: MagicMock,
+        user: User,
+        incident: Incident,
     ):
         mock_slack_service.return_value.get_user_info.return_value = {"is_bot": False}
         mock_get_user.return_value = user
@@ -100,7 +107,12 @@ class TestCaptainSubmission:
 
     @patch("firetower.slack_app.handlers.captain.SlackService")
     @patch("firetower.slack_app.handlers.captain.get_or_create_user_from_slack_id")
-    def test_user_not_found(self, mock_get_user, mock_slack_service, incident):
+    def test_user_not_found(
+        self,
+        mock_get_user: MagicMock,
+        mock_slack_service: MagicMock,
+        incident: Incident,
+    ):
         mock_slack_service.return_value.get_user_info.return_value = {"is_bot": False}
         mock_get_user.return_value = None
         ack = MagicMock()
@@ -122,7 +134,12 @@ class TestCaptainSubmission:
 
     @patch("firetower.slack_app.handlers.captain.SlackService")
     @patch("firetower.slack_app.handlers.captain.get_or_create_user_from_slack_id")
-    def test_rejects_bot_user(self, mock_get_user, mock_slack_service, incident):
+    def test_rejects_bot_user(
+        self,
+        mock_get_user: MagicMock,
+        mock_slack_service: MagicMock,
+        incident: Incident,
+    ):
         mock_slack_service.return_value.get_user_info.return_value = {"is_bot": True}
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
@@ -145,7 +162,12 @@ class TestCaptainSubmission:
 
     @patch("firetower.slack_app.handlers.captain.SlackService")
     @patch("firetower.slack_app.handlers.captain.get_or_create_user_from_slack_id")
-    def test_slack_lookup_failure(self, mock_get_user, mock_slack_service, incident):
+    def test_slack_lookup_failure(
+        self,
+        mock_get_user: MagicMock,
+        mock_slack_service: MagicMock,
+        incident: Incident,
+    ):
         mock_slack_service.return_value.get_user_info.return_value = None
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
@@ -165,7 +187,7 @@ class TestCaptainSubmission:
         assert "Could not verify" in client.chat_postEphemeral.call_args[1]["text"]
         mock_get_user.assert_not_called()
 
-    def test_no_captain_selected(self, incident):
+    def test_no_captain_selected(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = {
@@ -185,7 +207,7 @@ class TestCaptainSubmission:
 @pytest.mark.django_db
 class TestCaptainRouting:
     @patch("firetower.slack_app.bolt.statsd")
-    def test_captain_routes(self, mock_statsd, incident):
+    def test_captain_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "captain", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
@@ -196,7 +218,7 @@ class TestCaptainRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_ic_alias_routes(self, mock_statsd, incident):
+    def test_ic_alias_routes(self, mock_statsd: MagicMock, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
         body = {"text": "ic", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
@@ -207,7 +229,9 @@ class TestCaptainRouting:
             mock_handler.assert_called_once()
 
     @patch("firetower.slack_app.bolt.statsd")
-    def test_captain_with_args_still_routes(self, mock_statsd, incident):
+    def test_captain_with_args_still_routes(
+        self, mock_statsd: MagicMock, incident: Incident
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = {

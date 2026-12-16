@@ -3,8 +3,9 @@ import logging
 import sys
 from collections.abc import AsyncIterator
 from io import StringIO
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import pytest
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.responses import PlainTextResponse, StreamingResponse
@@ -61,7 +62,7 @@ def test_json_formatter_preserves_exception_information():
     assert "ValueError: safe failure detail" in payload["exception"]
 
 
-def test_oauth_access_log_omits_query_parameters(monkeypatch):
+def test_oauth_access_log_omits_query_parameters(monkeypatch: pytest.MonkeyPatch):
     log = MagicMock()
     monkeypatch.setattr(
         logging.getLogger("firetower.mcp_server.oauth_access"), "info", log
@@ -92,7 +93,9 @@ def test_oauth_access_log_omits_query_parameters(monkeypatch):
     assert "secret-state" not in str(log.call_args)
 
 
-def test_oauth_access_log_preserves_streaming_responses(monkeypatch):
+def test_oauth_access_log_preserves_streaming_responses(
+    monkeypatch: pytest.MonkeyPatch,
+):
     log = MagicMock()
     monkeypatch.setattr(
         logging.getLogger("firetower.mcp_server.oauth_access"), "info", log
@@ -175,7 +178,6 @@ def test_configure_logging_installs_filter_on_oauth_logger():
         )
 
         output = StringIO()
-        handler.setStream(output)
         record = logging.LogRecord(
             name="fastmcp.server.auth.oauth_proxy.proxy",
             level=logging.ERROR,
@@ -185,7 +187,8 @@ def test_configure_logging_installs_filter_on_oauth_logger():
             args=("raw upstream response",),
             exc_info=None,
         )
-        handler.handle(record)
+        with patch.object(handler, "stream", output):
+            handler.handle(record)
 
         payload = json.loads(output.getvalue())
         assert payload["message"] == "IdP token exchange failed"

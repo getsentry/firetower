@@ -1,11 +1,13 @@
 import ast
 from datetime import timedelta
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth.models import User
 from django.utils import timezone
 from django_q.models import Schedule
+from pytest_django import Settings
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.hooks import (
@@ -151,7 +153,11 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_creates_channel_and_link(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -175,7 +181,7 @@ class TestOnIncidentCreated:
         mock_slack.post_message.assert_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_if_slack_link_exists(self, mock_slack):
+    def test_skips_if_slack_link_exists(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test Incident",
             severity=IncidentSeverity.P1,
@@ -192,7 +198,7 @@ class TestOnIncidentCreated:
         mock_slack.create_channel.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_handles_create_channel_failure(self, mock_slack):
+    def test_handles_create_channel_failure(self, mock_slack: MagicMock):
         mock_slack.create_channel.return_value = None
 
         incident = Incident.objects.create(
@@ -211,7 +217,12 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_invites_captain_with_slack_profile(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        settings: Settings,
     ):
         settings.SLACK["AUTO_INVITE"] = {}
         mock_slack.create_channel.return_value = "C99999"
@@ -234,7 +245,7 @@ class TestOnIncidentCreated:
         mock_slack.invite_to_channel.assert_called_once_with("C99999", ["U_CAPTAIN"])
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_to_feed_channel(self, mock_slack, settings):
+    def test_posts_to_feed_channel(self, mock_slack: MagicMock, settings: Settings):
         settings.SLACK["INCIDENT_FEED_CHANNEL_ID"] = "C_FEED"
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -254,7 +265,9 @@ class TestOnIncidentCreated:
         assert "P1" in feed_calls[0][0][1]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_private_incident_skips_feed_channel(self, mock_slack, settings):
+    def test_private_incident_skips_feed_channel(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["INCIDENT_FEED_CHANNEL_ID"] = "C_FEED"
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -277,7 +290,12 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_invites_wildcard_auto_invite_ids(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        settings: Settings,
     ):
         settings.SLACK["AUTO_INVITE"] = {"*": ["U_SRE1", "U_SRE2"]}
         mock_slack.create_channel.return_value = "C99999"
@@ -299,7 +317,12 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_private_incident_skips_auto_invite_ids(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        settings: Settings,
     ):
         settings.SLACK["AUTO_INVITE"] = {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}
         mock_slack.create_channel.return_value = "C99999"
@@ -330,7 +353,12 @@ class TestOnIncidentCreated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_invites_auto_invite_ids_for_affected_services(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel, settings
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        settings: Settings,
     ):
         settings.SLACK["AUTO_INVITE"] = {
             "*": ["U_SRE1"],
@@ -359,7 +387,7 @@ class TestOnIncidentCreated:
         assert ctx.affected_services == ["Relay", "snuba"]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_guide_message(self, mock_slack, settings):
+    def test_posts_guide_message(self, mock_slack: MagicMock, settings: Settings):
         settings.SLACK["INCIDENT_GUIDE_MESSAGE"] = "Here is the guide."
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -376,7 +404,7 @@ class TestOnIncidentCreated:
         assert first_message[0][1] == "Here is the guide."
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_description_when_present(self, mock_slack):
+    def test_posts_description_when_present(self, mock_slack: MagicMock):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -398,7 +426,7 @@ class TestOnIncidentCreated:
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_posts_triage_bot_message_when_alert_url_provided(
-        self, mock_slack, settings
+        self, mock_slack: MagicMock, settings: Settings
     ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = (
@@ -425,7 +453,9 @@ class TestOnIncidentCreated:
         assert "help triage this incident" in triage_calls[0][0][1]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_triage_bot_message_is_last_channel_message(self, mock_slack, settings):
+    def test_triage_bot_message_is_last_channel_message(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url}"
         settings.SLACK["INCIDENT_GUIDE_MESSAGE"] = "Guide"
@@ -449,7 +479,9 @@ class TestOnIncidentCreated:
         assert channel_messages[-1].startswith("<@U_TRIAGE_BOT>")
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_triage_bot_message_uses_custom_prompt(self, mock_slack, settings):
+    def test_triage_bot_message_uses_custom_prompt(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = (
             "Alert fired: {alert_url} — please investigate."
@@ -476,7 +508,9 @@ class TestOnIncidentCreated:
         )
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_triage_bot_message_without_alert_url(self, mock_slack, settings):
+    def test_no_triage_bot_message_without_alert_url(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url}"
         mock_slack.create_channel.return_value = "C99999"
@@ -497,7 +531,9 @@ class TestOnIncidentCreated:
         assert len(triage_calls) == 0
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_triage_bot_message_without_bot_user_id(self, mock_slack, settings):
+    def test_no_triage_bot_message_without_bot_user_id(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = ""
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url}"
         mock_slack.create_channel.return_value = "C99999"
@@ -518,7 +554,9 @@ class TestOnIncidentCreated:
         assert len(triage_calls) == 0
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_triage_bot_message_without_prompt(self, mock_slack, settings):
+    def test_no_triage_bot_message_without_prompt(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = ""
         mock_slack.create_channel.return_value = "C99999"
@@ -539,7 +577,9 @@ class TestOnIncidentCreated:
         assert len(triage_calls) == 0
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_triage_bot_invited_before_mention(self, mock_slack, settings):
+    def test_triage_bot_invited_before_mention(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url}"
         mock_slack.create_channel.return_value = "C99999"
@@ -560,7 +600,9 @@ class TestOnIncidentCreated:
         assert bot_call[0][0][1] == ["U_TRIAGE_BOT"]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_triage_bot_prompt_with_unknown_placeholder(self, mock_slack, settings):
+    def test_triage_bot_prompt_with_unknown_placeholder(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url} extra: {unknown}"
         mock_slack.create_channel.return_value = "C99999"
@@ -584,7 +626,9 @@ class TestOnIncidentCreated:
         assert "{unknown}" not in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_triage_bot_message_for_private_incident(self, mock_slack, settings):
+    def test_no_triage_bot_message_for_private_incident(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK["TRIAGE_BOT_USER_ID"] = "U_TRIAGE_BOT"
         settings.SLACK["TRIAGE_BOT_PROMPT"] = "Alert: {alert_url}"
         mock_slack.create_channel.return_value = "C99999"
@@ -610,7 +654,7 @@ class TestOnIncidentCreated:
             assert "U_TRIAGE_BOT" not in call[0][1]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_ic_in_channel_message(self, mock_slack):
+    def test_posts_ic_in_channel_message(self, mock_slack: MagicMock):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -641,7 +685,9 @@ class TestOnIncidentCreated:
 class TestOnStatusChanged:
     @patch("firetower.slack_app.handlers.dumpslack.trigger_slack_dump_async")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_status_update_message(self, mock_slack, mock_dump_async):
+    def test_posts_status_update_message(
+        self, mock_slack: MagicMock, mock_dump_async: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -663,7 +709,7 @@ class TestOnStatusChanged:
         mock_slack.set_all_channel_topics.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_slack_link(self, mock_slack):
+    def test_noop_without_slack_link(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -681,7 +727,11 @@ class TestOnStatusChanged:
     @patch("firetower.slack_app.bolt.get_bolt_app")
     @patch("firetower.incidents.hooks._slack_service")
     def test_triggers_dump_on_resolved_statuses(
-        self, mock_slack, mock_bolt, mock_dump_async, status
+        self,
+        mock_slack: MagicMock,
+        mock_bolt: MagicMock,
+        mock_dump_async: MagicMock,
+        status: IncidentStatus,
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_client = MagicMock()
@@ -704,7 +754,9 @@ class TestOnStatusChanged:
 
     @patch("firetower.slack_app.handlers.dumpslack.trigger_slack_dump_async")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_does_not_trigger_dump_on_other_statuses(self, mock_slack, mock_dump_async):
+    def test_does_not_trigger_dump_on_other_statuses(
+        self, mock_slack: MagicMock, mock_dump_async: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         for status in (IncidentStatus.ACTIVE, IncidentStatus.CANCELED):
@@ -725,7 +777,7 @@ class TestOnStatusChanged:
     @patch("firetower.slack_app.handlers.dumpslack.trigger_slack_dump_async")
     @patch("firetower.incidents.hooks._slack_service")
     def test_does_not_trigger_dump_without_slack_link(
-        self, mock_slack, mock_dump_async
+        self, mock_slack: MagicMock, mock_dump_async: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = None
 
@@ -747,7 +799,11 @@ class TestOnSeverityChanged:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_posts_severity_update_message(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -769,7 +825,7 @@ class TestOnSeverityChanged:
         mock_slack.set_all_channel_topics.assert_called_once()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_slack_link(self, mock_slack):
+    def test_noop_without_slack_link(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -783,7 +839,7 @@ class TestOnSeverityChanged:
 @pytest.mark.django_db
 class TestOnTitleChanged:
     @patch("firetower.incidents.hooks._slack_service")
-    def test_updates_topic(self, mock_slack):
+    def test_updates_topic(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -801,7 +857,7 @@ class TestOnTitleChanged:
         mock_slack.set_all_channel_topics.assert_called_once()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_slack_link(self, mock_slack):
+    def test_noop_without_slack_link(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -829,7 +885,7 @@ class TestOnStatusChannelLinked:
         return incident
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_sets_topic_on_status_channel(self, mock_slack):
+    def test_sets_topic_on_status_channel(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.side_effect = lambda url: url.rsplit(
             "/", 1
         )[-1]
@@ -844,7 +900,9 @@ class TestOnStatusChannelLinked:
         mock_slack.post_message.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_asks_for_invite_when_status_channel_unreachable(self, mock_slack):
+    def test_asks_for_invite_when_status_channel_unreachable(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.side_effect = lambda url: url.rsplit(
             "/", 1
         )[-1]
@@ -860,7 +918,7 @@ class TestOnStatusChannelLinked:
         assert "/invite @Firetower" in message
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_ignores_malformed_status_channel_id(self, mock_slack):
+    def test_ignores_malformed_status_channel_id(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C123><!channel"
         incident = self._make_incident()
 
@@ -873,7 +931,7 @@ class TestOnStatusChannelLinked:
 @pytest.mark.django_db
 class TestOnVisibilityChanged:
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_private_message_when_conversion_fails(self, mock_slack):
+    def test_posts_private_message_when_conversion_fails(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_slack.convert_channel_privacy.return_value = False
 
@@ -900,7 +958,7 @@ class TestOnVisibilityChanged:
         assert "Slack admin" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_public_message_when_conversion_fails(self, mock_slack):
+    def test_posts_public_message_when_conversion_fails(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_slack.convert_channel_privacy.return_value = False
 
@@ -927,7 +985,9 @@ class TestOnVisibilityChanged:
         assert "Slack admin" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_confirmation_message_when_conversion_succeeds(self, mock_slack):
+    def test_posts_confirmation_message_when_conversion_succeeds(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_slack.convert_channel_privacy.return_value = True
 
@@ -955,7 +1015,7 @@ class TestOnVisibilityChanged:
 
     @patch("firetower.incidents.hooks._slack_service")
     def test_skips_conversion_when_channel_name_does_not_match_incident(
-        self, mock_slack
+        self, mock_slack: MagicMock
     ):
         """A spoofed/edited external link must not let a caller trigger the
         admin conversion API against an arbitrary channel."""
@@ -981,7 +1041,7 @@ class TestOnVisibilityChanged:
         assert "Slack admin" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_slack_link(self, mock_slack):
+    def test_noop_without_slack_link(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -996,7 +1056,7 @@ class TestOnVisibilityChanged:
 @pytest.mark.django_db
 class TestOnCaptainChanged:
     @patch("firetower.incidents.hooks._slack_service")
-    def test_updates_topic_and_invites(self, mock_slack):
+    def test_updates_topic_and_invites(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         captain = User.objects.create_user(
@@ -1030,7 +1090,9 @@ class TestOnCaptainChanged:
         mock_slack.invite_to_channel.assert_called_once_with("C12345", ["U_NEW"])
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_updates_topic_and_posts_name_when_no_slack_profile(self, mock_slack):
+    def test_updates_topic_and_posts_name_when_no_slack_profile(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         captain = User.objects.create_user(
@@ -1058,7 +1120,7 @@ class TestOnCaptainChanged:
         assert "New Captain" in mock_slack.post_message.call_args[0][1]
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_updates_topic_only_when_captain_cleared(self, mock_slack):
+    def test_updates_topic_only_when_captain_cleared(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -1078,7 +1140,9 @@ class TestOnCaptainChanged:
         mock_slack.post_message.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_invites_captain_to_status_channel_for_high_severity(self, mock_slack):
+    def test_invites_captain_to_status_channel_for_high_severity(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.side_effect = lambda url: (
             "C12345" if "C12345" in url else "CSTATUS"
         )
@@ -1118,7 +1182,9 @@ class TestOnCaptainChanged:
         mock_slack.invite_to_channel.assert_any_call("CSTATUS", ["U_NEW"])
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_invites_captain_to_status_channel_for_low_severity(self, mock_slack):
+    def test_invites_captain_to_status_channel_for_low_severity(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.side_effect = lambda url: (
             "C12345" if "C12345" in url else "CSTATUS"
         )
@@ -1158,7 +1224,7 @@ class TestOnCaptainChanged:
         mock_slack.invite_to_channel.assert_any_call("CSTATUS", ["U_NEW"])
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_slack_link(self, mock_slack):
+    def test_noop_without_slack_link(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Test",
             severity=IncidentSeverity.P1,
@@ -1187,7 +1253,7 @@ MOCK_PD_CONFIG = {
 @pytest.mark.django_db
 class TestResolvePagesForIncident:
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_resolves_both_policies(self, mock_pd_cls, settings):
+    def test_resolves_both_policies(self, mock_pd_cls: MagicMock, settings: Settings):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
 
@@ -1211,7 +1277,9 @@ class TestResolvePagesForIncident:
         )
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_resolves_regardless_of_severity(self, mock_pd_cls, settings):
+    def test_resolves_regardless_of_severity(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         # We do not know which policies actually paged, so resolve is
         # unconditional and relies on PD treating unknown keys as a no-op.
         settings.PAGERDUTY = MOCK_PD_CONFIG
@@ -1227,7 +1295,9 @@ class TestResolvePagesForIncident:
         assert mock_pd.resolve_incident.call_count == 2
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_noop_when_pagerduty_unconfigured(self, mock_pd_cls, settings):
+    def test_noop_when_pagerduty_unconfigured(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = None
 
         incident = Incident.objects.create(
@@ -1240,7 +1310,9 @@ class TestResolvePagesForIncident:
         mock_pd_cls.assert_not_called()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_policies_without_integration_key(self, mock_pd_cls, settings):
+    def test_skips_policies_without_integration_key(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -1264,7 +1336,9 @@ class TestResolvePagesForIncident:
         )
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_pd_failure_does_not_raise(self, mock_pd_cls, settings):
+    def test_pd_failure_does_not_raise(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.resolve_incident.side_effect = Exception("boom")
@@ -1283,7 +1357,9 @@ class TestResolvePagesForIncident:
 @pytest.mark.django_db
 class TestPageIfNeeded:
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_pages_both_policies_for_p0(self, mock_pd_cls, settings):
+    def test_pages_both_policies_for_p0(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_pd = mock_pd_cls.return_value
@@ -1329,7 +1405,7 @@ class TestPageIfNeeded:
         )
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_pages_for_p1(self, mock_pd_cls, settings):
+    def test_pages_for_p1(self, mock_pd_cls: MagicMock, settings: Settings):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.trigger_incident.return_value = True
@@ -1344,7 +1420,9 @@ class TestPageIfNeeded:
         assert mock_pd.trigger_incident.call_count == 2
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_dedup_keys_are_distinct_per_policy(self, mock_pd_cls, settings):
+    def test_dedup_keys_are_distinct_per_policy(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
 
@@ -1362,7 +1440,7 @@ class TestPageIfNeeded:
         ]
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_for_p2(self, mock_pd_cls, settings):
+    def test_skips_for_p2(self, mock_pd_cls: MagicMock, settings: Settings):
         settings.PAGERDUTY = MOCK_PD_CONFIG
 
         incident = Incident.objects.create(
@@ -1375,7 +1453,9 @@ class TestPageIfNeeded:
         mock_pd_cls.assert_not_called()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_when_pagerduty_not_configured(self, mock_pd_cls, settings):
+    def test_skips_when_pagerduty_not_configured(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = None
 
         incident = Incident.objects.create(
@@ -1387,7 +1467,7 @@ class TestPageIfNeeded:
 
         mock_pd_cls.assert_not_called()
 
-    def test_skips_when_no_policies_configured(self, settings):
+    def test_skips_when_no_policies_configured(self, settings: Settings):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {},
@@ -1401,7 +1481,9 @@ class TestPageIfNeeded:
         _page_if_needed(incident)
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_policy_without_integration_key(self, mock_pd_cls, settings):
+    def test_skips_policy_without_integration_key(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -1422,7 +1504,9 @@ class TestPageIfNeeded:
         assert "PROD_ENG" in mock_pd.trigger_incident.call_args[0][1]
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_private_incident_does_not_page(self, mock_pd_cls, settings):
+    def test_private_incident_does_not_page(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
 
@@ -1438,7 +1522,9 @@ class TestPageIfNeeded:
         assert result == set()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skip_paging_does_not_page(self, mock_pd_cls, settings):
+    def test_skip_paging_does_not_page(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
 
@@ -1453,7 +1539,9 @@ class TestPageIfNeeded:
         assert result == set()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_pages_only_configured_policies(self, mock_pd_cls, settings):
+    def test_pages_only_configured_policies(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -1475,7 +1563,9 @@ class TestPageIfNeeded:
 
 class TestPageForChannelReturnValue:
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_returns_paged_policy_names(self, mock_pd_cls, settings):
+    def test_returns_paged_policy_names(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.trigger_incident.return_value = True
@@ -1492,7 +1582,9 @@ class TestPageForChannelReturnValue:
         assert result == {"IMOC", "PROD_ENG"}
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_returns_empty_set_on_failure(self, mock_pd_cls, settings):
+    def test_returns_empty_set_on_failure(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.trigger_incident.return_value = False
@@ -1509,7 +1601,9 @@ class TestPageForChannelReturnValue:
         assert result == set()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_returns_partial_set_on_mixed_results(self, mock_pd_cls, settings):
+    def test_returns_partial_set_on_mixed_results(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.trigger_incident.side_effect = [True, False]
@@ -1526,7 +1620,9 @@ class TestPageForChannelReturnValue:
         assert result == {"IMOC"}
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_returns_empty_set_when_skip_paging(self, mock_pd_cls, settings):
+    def test_returns_empty_set_when_skip_paging(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_slack = MagicMock()
 
@@ -1543,7 +1639,9 @@ class TestPageForChannelReturnValue:
         mock_pd_cls.assert_not_called()
 
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_returns_empty_set_for_non_pageable_severity(self, mock_pd_cls, settings):
+    def test_returns_empty_set_for_non_pageable_severity(
+        self, mock_pd_cls: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_slack = MagicMock()
 
@@ -1562,7 +1660,9 @@ class TestPageForChannelReturnValue:
 class TestOnIncidentCreatedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_pages_high_sev_on_p0_creation(self, mock_slack, mock_page):
+    def test_pages_high_sev_on_p0_creation(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -1579,7 +1679,9 @@ class TestOnIncidentCreatedPagerDuty:
 
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_passes_skip_paging_to_page_if_needed(self, mock_slack, mock_page):
+    def test_passes_skip_paging_to_page_if_needed(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -1596,7 +1698,9 @@ class TestOnIncidentCreatedPagerDuty:
 
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_calls_page_regardless_of_severity(self, mock_slack, mock_page):
+    def test_calls_page_regardless_of_severity(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
@@ -1616,7 +1720,11 @@ class TestOnIncidentCreatedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_pages_before_inviting_oncall_and_creating_status_channel(
-        self, mock_slack, mock_page, mock_invite, mock_create_status
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite: MagicMock,
+        mock_create_status: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -1645,7 +1753,9 @@ class TestOnIncidentCreatedPagerDuty:
 class TestOnSeverityChangedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_pages_high_sev_on_upgrade_to_p0(self, mock_slack, mock_page):
+    def test_pages_high_sev_on_upgrade_to_p0(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -1664,7 +1774,9 @@ class TestOnSeverityChangedPagerDuty:
 
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_pages_high_sev_on_upgrade_to_p1(self, mock_slack, mock_page):
+    def test_pages_high_sev_on_upgrade_to_p1(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -1683,7 +1795,9 @@ class TestOnSeverityChangedPagerDuty:
 
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_does_not_page_on_p1_to_p0(self, mock_slack, mock_page):
+    def test_does_not_page_on_p1_to_p0(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -1702,7 +1816,9 @@ class TestOnSeverityChangedPagerDuty:
 
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_does_not_page_on_downgrade(self, mock_slack, mock_page):
+    def test_does_not_page_on_downgrade(
+        self, mock_slack: MagicMock, mock_page: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = Incident.objects.create(
@@ -1723,7 +1839,7 @@ class TestOnSeverityChangedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_invites_oncall_users_on_severity_upgrade_to_p0(
-        self, mock_slack, mock_page, mock_invite_oncall
+        self, mock_slack: MagicMock, mock_page: MagicMock, mock_invite_oncall: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -1747,7 +1863,7 @@ class TestOnSeverityChangedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_does_not_invite_oncall_on_downgrade(
-        self, mock_slack, mock_page, mock_invite_oncall
+        self, mock_slack: MagicMock, mock_page: MagicMock, mock_invite_oncall: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -1769,7 +1885,7 @@ class TestOnSeverityChangedPagerDuty:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_does_not_invite_oncall_on_p1_to_p0(
-        self, mock_slack, mock_page, mock_invite_oncall
+        self, mock_slack: MagicMock, mock_page: MagicMock, mock_invite_oncall: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -1792,7 +1908,9 @@ class TestOnSeverityChangedPagerDuty:
 class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_invites_from_both_policies(self, mock_pd_cls, mock_slack, settings):
+    def test_invites_from_both_policies(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.get_oncall_users.side_effect = [
@@ -1831,7 +1949,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_private_incident_skips_oncall_invite(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
 
@@ -1849,7 +1967,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skip_paging_skips_oncall_invite(self, mock_pd_cls, mock_slack, settings):
+    def test_skip_paging_skips_oncall_invite(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
 
         _invite_oncall_to_channel(
@@ -1866,7 +1986,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_imoc_excludes_oncalls_above_max_level(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -1900,7 +2020,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_prod_eng_excludes_oncalls_above_max_level(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -1942,7 +2062,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_imoc_label_ignores_escalation_level(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -1974,7 +2094,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_invites_oncall_users_p1(self, mock_pd_cls, mock_slack, settings):
+    def test_invites_oncall_users_p1(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.get_oncall_users.side_effect = [
@@ -1995,7 +2117,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_for_p2(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_for_p2(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
 
         incident = Incident.objects.create(
@@ -2010,7 +2134,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_when_pd_not_configured(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_when_pd_not_configured(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = None
 
         incident = Incident.objects.create(
@@ -2024,7 +2150,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_when_no_api_token(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_when_no_api_token(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "",
             "ESCALATION_POLICIES": {
@@ -2043,7 +2171,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_user_not_found_in_slack(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_user_not_found_in_slack(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -2075,7 +2205,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_invite_failure_does_not_block_others(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -2113,7 +2243,10 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._invite_oncall_to_channel")
     @patch("firetower.incidents.hooks._slack_service")
     def test_on_incident_created_calls_invite_oncall(
-        self, mock_slack, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2136,7 +2269,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_no_post_when_oncall_list_empty(self, mock_pd_cls, mock_slack, settings):
+    def test_no_post_when_oncall_list_empty(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.get_oncall_users.return_value = []
@@ -2154,7 +2289,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_oncall_with_missing_email(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_oncall_with_missing_email(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -2182,7 +2319,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_when_no_policies_configured(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_when_no_policies_configured(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {},
@@ -2199,7 +2338,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_skips_policy_without_id(self, mock_pd_cls, mock_slack, settings):
+    def test_skips_policy_without_id(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -2229,7 +2370,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_profile_lookup_exception_skips_user(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -2262,7 +2403,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_post_message_exception_is_swallowed(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
@@ -2288,7 +2429,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_prod_eng_secondary_label(self, mock_pd_cls, mock_slack, settings):
+    def test_prod_eng_secondary_label(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -2314,7 +2457,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_roster_sorted_imoc_first_then_prod_eng(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
@@ -2348,7 +2491,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_duplicate_user_across_escalation_levels_deduped(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
@@ -2384,7 +2527,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_only_configured_policies_queried(self, mock_pd_cls, mock_slack, settings):
+    def test_only_configured_policies_queried(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = {
             "API_TOKEN": "test-token",
             "ESCALATION_POLICIES": {
@@ -2411,7 +2556,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_paged_policies_annotated_in_roster(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
@@ -2443,7 +2588,9 @@ class TestInviteOncallUsers:
 
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
-    def test_only_paged_policies_annotated(self, mock_pd_cls, mock_slack, settings):
+    def test_only_paged_policies_annotated(
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
+    ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
         mock_pd.get_oncall_users.side_effect = [
@@ -2472,7 +2619,7 @@ class TestInviteOncallUsers:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks.PagerDutyService")
     def test_no_annotation_when_paged_policies_none(
-        self, mock_pd_cls, mock_slack, settings
+        self, mock_pd_cls: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.PAGERDUTY = MOCK_PD_CONFIG
         mock_pd = mock_pd_cls.return_value
@@ -2501,7 +2648,7 @@ class TestInviteOncallUsers:
 @pytest.mark.django_db
 class TestCreateStatusChannel:
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_for_private_incident(self, mock_slack):
+    def test_skips_for_private_incident(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Sensitive",
             severity=IncidentSeverity.P0,
@@ -2515,7 +2662,7 @@ class TestCreateStatusChannel:
         mock_slack.invite_to_channel.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_for_non_pageable_severity(self, mock_slack):
+    def test_skips_for_non_pageable_severity(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Minor",
             severity=IncidentSeverity.P2,
@@ -2526,7 +2673,9 @@ class TestCreateStatusChannel:
         mock_slack.create_channel.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_force_creates_for_non_pageable_severity(self, mock_slack, settings):
+    def test_force_creates_for_non_pageable_severity(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK = {"AUTO_INVITE": {}}
         mock_slack.create_channel.return_value = "C_STATUS"
         mock_slack.build_channel_url.return_value = (
@@ -2549,7 +2698,7 @@ class TestCreateStatusChannel:
     @pytest.mark.parametrize("severity", [IncidentSeverity.P0, IncidentSeverity.P3])
     @patch("firetower.incidents.hooks._slack_service")
     def test_force_creates_private_channel_for_private_incident(
-        self, mock_slack, settings, severity
+        self, mock_slack: MagicMock, settings: Settings, severity: IncidentSeverity
     ):
         settings.SLACK = {"AUTO_INVITE": {"*": ["U_SRE1"]}}
         mock_slack.create_channel.return_value = "C_STATUS"
@@ -2580,7 +2729,9 @@ class TestCreateStatusChannel:
         ).exists()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_creates_public_channel_for_public_incident(self, mock_slack, settings):
+    def test_creates_public_channel_for_public_incident(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK = {"AUTO_INVITE": {}}
         mock_slack.create_channel.return_value = "C_STATUS"
         mock_slack.build_channel_url.return_value = (
@@ -2598,7 +2749,9 @@ class TestCreateStatusChannel:
         assert kwargs["is_private"] is False
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_invites_auto_invite_ids_for_affected_services(self, mock_slack, settings):
+    def test_invites_auto_invite_ids_for_affected_services(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK = {"AUTO_INVITE": {"*": ["U_SRE1"], "snuba": ["U_SNUBA"]}}
         mock_slack.create_channel.return_value = "C_STATUS"
         mock_slack.build_channel_url.return_value = (
@@ -2628,11 +2781,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_public_incident_creates_notebook(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2681,11 +2834,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_private_incident_skips_api_call(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C_PRIV"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C_PRIV"
@@ -2725,11 +2878,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_unconfigured_service_no_link(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2764,11 +2917,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_create_notebook_returns_none_deletes_placeholder(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2810,11 +2963,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_create_notebook_raises_does_not_break_hook(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2839,11 +2992,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_idempotent_when_link_exists(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2877,11 +3030,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_retries_when_link_exists_with_empty_url(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2920,11 +3073,11 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_service_create_notebook_raises_does_not_break_hook(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -2965,16 +3118,16 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_bookmark_failure_does_not_block_post_message(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
-        def add_bookmark_side_effect(channel_id, name, url):
+        def add_bookmark_side_effect(channel_id: str, name: str, url: str):
             if name == "Datadog Notebook":
                 raise RuntimeError("bookmark boom")
             return None
@@ -3009,16 +3162,16 @@ class TestOnIncidentCreatedDatadog:
     @patch("firetower.incidents.hooks._slack_service")
     def test_post_message_failure_does_not_block_bookmark(
         self,
-        mock_slack,
-        mock_datadog_cls,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
+        mock_slack: MagicMock,
+        mock_datadog_cls: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
 
-        def post_message_side_effect(channel_id, message):
+        def post_message_side_effect(channel_id: str, message: str):
             if "Datadog notebook created" in message:
                 raise RuntimeError("post boom")
             return None
@@ -3051,7 +3204,9 @@ class TestOnIncidentCreatedDatadog:
 class TestCreateTroubleshootingDoc:
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_for_private_incident(self, mock_slack, mock_notion_cls):
+    def test_skips_for_private_incident(
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock
+    ):
         incident = Incident.objects.create(
             title="Sensitive",
             severity=IncidentSeverity.P1,
@@ -3077,7 +3232,7 @@ class TestCreateTroubleshootingDoc:
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
     def test_creates_doc_and_posts_to_slack(
-        self, mock_slack, mock_notion_cls, settings
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
     ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
@@ -3121,7 +3276,9 @@ class TestCreateTroubleshootingDoc:
 
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_when_not_configured(self, mock_slack, mock_notion_cls):
+    def test_skips_when_not_configured(
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock
+    ):
         mock_notion_cls.is_troubleshooting_configured.return_value = False
 
         incident = Incident.objects.create(
@@ -3138,7 +3295,9 @@ class TestCreateTroubleshootingDoc:
 
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_idempotent_when_link_exists(self, mock_slack, mock_notion_cls, settings):
+    def test_idempotent_when_link_exists(
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
+    ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
         mock_service = MagicMock()
@@ -3164,7 +3323,9 @@ class TestCreateTroubleshootingDoc:
 
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_skips_when_placeholder_exists(self, mock_slack, mock_notion_cls, settings):
+    def test_skips_when_placeholder_exists(
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
+    ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
         mock_service = MagicMock()
@@ -3187,7 +3348,7 @@ class TestCreateTroubleshootingDoc:
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
     def test_deletes_placeholder_when_api_returns_no_url(
-        self, mock_slack, mock_notion_cls, settings
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
     ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
@@ -3209,7 +3370,7 @@ class TestCreateTroubleshootingDoc:
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
     def test_api_error_cleans_up_placeholder(
-        self, mock_slack, mock_notion_cls, settings
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
     ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
@@ -3231,7 +3392,7 @@ class TestCreateTroubleshootingDoc:
     @patch("firetower.incidents.hooks.NotionService")
     @patch("firetower.incidents.hooks._slack_service")
     def test_bookmark_failure_does_not_block_message(
-        self, mock_slack, mock_notion_cls, settings
+        self, mock_slack: MagicMock, mock_notion_cls: MagicMock, settings: Settings
     ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         mock_notion_cls.is_troubleshooting_configured.return_value = True
@@ -3242,7 +3403,7 @@ class TestCreateTroubleshootingDoc:
         }
         mock_notion_cls.for_troubleshooting.return_value = mock_service
 
-        def add_bookmark_side_effect(channel_id, name, url):
+        def add_bookmark_side_effect(channel_id: str, name: str, url: str):
             if name == "Troubleshooting Doc":
                 raise RuntimeError("bookmark boom")
             return None
@@ -3273,11 +3434,11 @@ class TestOnIncidentCreatedTroubleshootingDoc:
     @patch("firetower.incidents.hooks._slack_service")
     def test_creates_troubleshooting_doc(
         self,
-        mock_slack,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
-        mock_create_ts,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        mock_create_ts: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -3414,7 +3575,7 @@ class TestScheduleStatuspageReminder:
         ):
             yield
 
-    def _make_incident(self, **kwargs):
+    def _make_incident(self, **kwargs: IncidentSeverity | bool):
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.ACTIVE,
@@ -3429,6 +3590,7 @@ class TestScheduleStatuspageReminder:
 
         schedule = Schedule.objects.get(name=f"statuspage_reminder_{incident.id}")
         assert schedule.func == "firetower.incidents.tasks.send_statuspage_reminder"
+        assert schedule.kwargs is not None
         stored_kwargs = ast.literal_eval(schedule.kwargs)
         assert stored_kwargs["incident_id"] == incident.id
         assert stored_kwargs["scheduled_at"] == incident.created_at.isoformat()
@@ -3544,7 +3706,11 @@ class TestScheduleStatuspageReminder:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_on_incident_created_schedules_reminder(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C99999"
         mock_slack.build_channel_url.return_value = "https://slack.com/archives/C99999"
@@ -3565,7 +3731,11 @@ class TestScheduleStatuspageReminder:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_on_severity_changed_schedules_reminder(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         incident = Incident.objects.create(
             title="Minor issue",
@@ -3588,7 +3758,7 @@ class TestScheduleStatuspageReminder:
         ).exists()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_on_severity_changed_no_reminder_for_downgrade(self, mock_slack):
+    def test_on_severity_changed_no_reminder_for_downgrade(self, mock_slack: MagicMock):
         incident = Incident.objects.create(
             title="Big issue downgraded",
             severity=IncidentSeverity.P2,
@@ -3620,7 +3790,7 @@ class TestScheduleStatuspageFollowupReminder:
         ):
             yield
 
-    def _make_incident(self, **kwargs):
+    def _make_incident(self, **kwargs: IncidentSeverity | bool | IncidentStatus):
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.ACTIVE,
@@ -3640,6 +3810,7 @@ class TestScheduleStatuspageFollowupReminder:
             schedule.func
             == "firetower.incidents.tasks.send_statuspage_followup_reminder"
         )
+        assert schedule.kwargs is not None
         parsed_kwargs = ast.literal_eval(schedule.kwargs)
         assert parsed_kwargs["incident_id"] == incident.id
         assert "scheduled_at" in parsed_kwargs
@@ -3716,6 +3887,7 @@ class TestScheduleStatuspageFollowupReminder:
         )
         expected_min = before + timedelta(minutes=delay)
         expected_max = after + timedelta(minutes=delay)
+        assert schedule.next_run is not None
         assert expected_min <= schedule.next_run <= expected_max
 
     def test_skips_when_followup_delay_not_configured(self):
@@ -3760,6 +3932,8 @@ class TestScheduleStatuspageFollowupReminder:
         updated_schedule = Schedule.objects.get(
             name=f"statuspage_followup_reminder_{incident.id}"
         )
+        assert updated_schedule.next_run is not None
+        assert first_next_run is not None
         assert updated_schedule.next_run >= first_next_run
 
 
@@ -3768,7 +3942,7 @@ class TestCreateLinearParentIssueBookmark:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_adds_bookmark_when_channel_id_provided(
-        self, mock_get_linear, mock_slack, settings
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_linear = mock_get_linear.return_value
@@ -3791,7 +3965,7 @@ class TestCreateLinearParentIssueBookmark:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_no_bookmark_when_no_channel_id(
-        self, mock_get_linear, mock_slack, settings
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_linear = mock_get_linear.return_value
@@ -3812,7 +3986,7 @@ class TestCreateLinearParentIssueBookmark:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_bookmark_failure_does_not_raise(
-        self, mock_get_linear, mock_slack, settings
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_linear = mock_get_linear.return_value
@@ -3835,7 +4009,7 @@ class TestCreateLinearParentIssueBookmark:
     @patch("firetower.incidents.hooks._slack_service")
     @patch("firetower.incidents.hooks._get_linear_service")
     def test_no_bookmark_when_linear_creation_fails(
-        self, mock_get_linear, mock_slack, settings
+        self, mock_get_linear: MagicMock, mock_slack: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_linear = mock_get_linear.return_value
@@ -3854,14 +4028,14 @@ class TestCreateLinearParentIssueBookmark:
 @pytest.mark.django_db
 class TestNotionMetadataSync:
     @pytest.fixture
-    def notion(self, settings):
+    def notion(self, settings: Settings):
         settings.NOTION = {"INTEGRATION_TOKEN": "test-token", "DATABASE_ID": "db-id"}
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         with patch("firetower.incidents.hooks.NotionService.from_settings") as factory:
             yield factory.return_value
 
     @pytest.fixture
-    def incident(self):
+    def incident(self) -> Incident:
         incident = Incident.objects.create(
             title="Updated title", severity=IncidentSeverity.P2
         )
@@ -3873,7 +4047,9 @@ class TestNotionMetadataSync:
         return incident
 
     @pytest.mark.parametrize("has_captain", [False, True])
-    def test_refreshes_existing_metadata(self, notion, incident, has_captain):
+    def test_refreshes_existing_metadata(
+        self, notion: MagicMock, incident: Incident, has_captain: bool
+    ):
         if has_captain:
             incident.captain = User.objects.create_user(
                 username="captain@sentry.io",
@@ -3892,18 +4068,22 @@ class TestNotionMetadataSync:
         )
         notion.create_postmortem_page.assert_not_called()
 
-    def test_skips_private_incidents(self, notion, incident):
+    def test_skips_private_incidents(self, notion: MagicMock, incident: Incident):
         incident.is_private = True
         _sync_notion_metadata(incident)
         notion.update_postmortem_page.assert_not_called()
 
-    def test_skips_when_not_configured(self, notion, incident, settings):
+    def test_skips_when_not_configured(
+        self, notion: MagicMock, incident: Incident, settings: Settings
+    ):
         settings.NOTION = None
         _sync_notion_metadata(incident)
         notion.update_postmortem_page.assert_not_called()
 
     @pytest.mark.parametrize("url", [None, "", "https://notion.so/invalid"])
-    def test_skips_missing_or_invalid_postmortem(self, notion, incident, url):
+    def test_skips_missing_or_invalid_postmortem(
+        self, notion: MagicMock, incident: Incident, url: str | None
+    ):
         if url is None:
             incident.external_links.all().delete()
         else:
@@ -3912,7 +4092,9 @@ class TestNotionMetadataSync:
         notion.update_postmortem_page.assert_not_called()
         notion.create_postmortem_page.assert_not_called()
 
-    def test_notion_failure_does_not_break_update(self, notion, incident, caplog):
+    def test_notion_failure_does_not_break_update(
+        self, notion: MagicMock, incident: Incident, caplog: pytest.LogCaptureFixture
+    ):
         notion.update_postmortem_page.side_effect = RuntimeError("Notion unavailable")
         with patch("firetower.incidents.hooks._slack_service"):
             on_incident_updated(incident, old_title="Old title")
@@ -3937,7 +4119,9 @@ class TestNotionMetadataSync:
             ({"visibility_changed": True}, False),
         ],
     )
-    def test_syncs_once_for_relevant_changes(self, incident, changes, should_sync):
+    def test_syncs_once_for_relevant_changes(
+        self, incident: Incident, changes: dict[str, Any], should_sync: bool
+    ):
         with (
             patch("firetower.incidents.hooks._slack_service"),
             patch("firetower.incidents.hooks._sync_notion_metadata") as sync,
@@ -3951,7 +4135,9 @@ class TestNotionMetadataSync:
 
 @pytest.mark.django_db
 class TestOnIncidentUpdated:
-    def _make_incident(self, **kwargs):
+    def _make_incident(
+        self, **kwargs: IncidentSeverity | IncidentStatus | User | bool | str | None
+    ):
         defaults = {
             "title": "Test Incident",
             "severity": IncidentSeverity.P2,
@@ -3960,7 +4146,7 @@ class TestOnIncidentUpdated:
         defaults.update(kwargs)
         return Incident.objects.create(**defaults)
 
-    def _link_slack(self, incident, channel_id="C12345"):
+    def _link_slack(self, incident: Incident, channel_id: str = "C12345"):
         ExternalLink.objects.create(
             incident=incident,
             type=ExternalLinkType.SLACK,
@@ -3972,7 +4158,11 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._page_if_needed")
     @patch("firetower.incidents.hooks._slack_service")
     def test_posts_single_message_for_multiple_changes(
-        self, mock_slack, mock_page, mock_invite_oncall, mock_status_channel
+        self,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_page.return_value = set()
@@ -4009,7 +4199,7 @@ class TestOnIncidentUpdated:
         assert "- Captain: <@U_CAP>" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_posts_bullet_for_single_change(self, mock_slack):
+    def test_posts_bullet_for_single_change(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.MITIGATED)
@@ -4023,7 +4213,7 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.sync_linear_parent_issue_status")
     def test_syncs_linear_parent_status_when_incident_status_changes(
-        self, mock_sync_status
+        self, mock_sync_status: MagicMock
     ):
         incident = self._make_incident(status=IncidentStatus.ACTIVE)
 
@@ -4032,7 +4222,7 @@ class TestOnIncidentUpdated:
         mock_sync_status.assert_called_once_with(incident)
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_includes_actor_attribution(self, mock_slack):
+    def test_includes_actor_attribution(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         actor = User.objects.create_user(
@@ -4053,7 +4243,7 @@ class TestOnIncidentUpdated:
         assert "updated incident:" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_actor_name_fallback_when_no_slack_profile(self, mock_slack):
+    def test_actor_name_fallback_when_no_slack_profile(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         actor = User.objects.create_user(
@@ -4071,7 +4261,7 @@ class TestOnIncidentUpdated:
         assert "Alice Smith updated incident:" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_actor_falls_back_to_generic_header(self, mock_slack):
+    def test_no_actor_falls_back_to_generic_header(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.MITIGATED)
@@ -4083,7 +4273,9 @@ class TestOnIncidentUpdated:
         assert msg.startswith("Incident updated:")
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_sets_topic_once_when_severity_and_captain_change(self, mock_slack):
+    def test_sets_topic_once_when_severity_and_captain_change(
+        self, mock_slack: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         captain = User.objects.create_user(
@@ -4107,7 +4299,7 @@ class TestOnIncidentUpdated:
         mock_slack.set_all_channel_topics.assert_called_once()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_message_when_nothing_changed(self, mock_slack):
+    def test_no_message_when_nothing_changed(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident()
@@ -4118,7 +4310,7 @@ class TestOnIncidentUpdated:
         mock_slack.post_message.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_message_without_slack_link(self, mock_slack):
+    def test_no_message_without_slack_link(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = None
 
         incident = self._make_incident()
@@ -4128,7 +4320,7 @@ class TestOnIncidentUpdated:
         mock_slack.post_message.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_captain_name_fallback_when_no_slack_profile(self, mock_slack):
+    def test_captain_name_fallback_when_no_slack_profile(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         captain = User.objects.create_user(
@@ -4146,7 +4338,7 @@ class TestOnIncidentUpdated:
         assert "Carol Jones" in msg
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_no_captain_line_when_captain_cleared(self, mock_slack):
+    def test_no_captain_line_when_captain_cleared(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(captain=None)
@@ -4161,7 +4353,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.slack_app.bolt.get_bolt_app")
     @patch("firetower.incidents.hooks._slack_service")
     def test_triggers_slack_dump_on_resolved_status(
-        self, mock_slack, mock_bolt, mock_dump_async
+        self, mock_slack: MagicMock, mock_bolt: MagicMock, mock_dump_async: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_client = MagicMock()
@@ -4177,7 +4369,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks.cancel_statuspage_followup_reminder")
     @patch("firetower.incidents.hooks._slack_service")
     def test_cancels_statuspage_followup_on_active_to_mitigated(
-        self, mock_slack, mock_cancel
+        self, mock_slack: MagicMock, mock_cancel: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -4191,7 +4383,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks.schedule_statuspage_followup_reminder")
     @patch("firetower.incidents.hooks._slack_service")
     def test_schedules_statuspage_followup_on_mitigated_to_active(
-        self, mock_slack, mock_schedule
+        self, mock_slack: MagicMock, mock_schedule: MagicMock
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -4204,7 +4396,9 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_resolves_pages_on_active_to_mitigated(self, mock_slack, mock_resolve):
+    def test_resolves_pages_on_active_to_mitigated(
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.MITIGATED)
@@ -4216,7 +4410,9 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_resolves_pages_on_active_to_canceled(self, mock_slack, mock_resolve):
+    def test_resolves_pages_on_active_to_canceled(
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.CANCELED)
@@ -4228,7 +4424,9 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_does_not_resolve_pages_on_no_status_change(self, mock_slack, mock_resolve):
+    def test_does_not_resolve_pages_on_no_status_change(
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.ACTIVE)
@@ -4240,7 +4438,9 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_does_not_resolve_pages_on_reopen(self, mock_slack, mock_resolve):
+    def test_does_not_resolve_pages_on_reopen(
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.ACTIVE)
@@ -4253,7 +4453,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
     def test_does_not_resolve_pages_from_terminal_status(
-        self, mock_slack, mock_resolve
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
     ):
         # Postmortem is not an active status, so a later transition to Done
         # should not re-resolve (pages were already resolved at mitigation).
@@ -4269,7 +4469,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks.resolve_pages_for_incident")
     @patch("firetower.incidents.hooks._slack_service")
     def test_re_resolves_pages_on_mitigated_to_postmortem(
-        self, mock_slack, mock_resolve
+        self, mock_slack: MagicMock, mock_resolve: MagicMock
     ):
         # Mitigated is still an active status, so a transition to a terminal
         # state re-resolves. This is a harmless idempotent 202 no-op.
@@ -4284,7 +4484,9 @@ class TestOnIncidentUpdated:
 
     @patch("firetower.incidents.hooks.PagerDutyService")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_resolve_failure_does_not_break_update(self, mock_slack, mock_pd_cls):
+    def test_resolve_failure_does_not_break_update(
+        self, mock_slack: MagicMock, mock_pd_cls: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
         mock_pd_cls.side_effect = Exception("pd down")
 
@@ -4302,12 +4504,12 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._slack_service")
     def test_severity_escalation_side_effects(
         self,
-        mock_slack,
-        mock_page,
-        mock_invite_oncall,
-        mock_status_channel,
-        mock_statuspage,
-        mock_followup,
+        mock_slack: MagicMock,
+        mock_page: MagicMock,
+        mock_invite_oncall: MagicMock,
+        mock_status_channel: MagicMock,
+        mock_statuspage: MagicMock,
+        mock_followup: MagicMock,
     ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
@@ -4326,7 +4528,7 @@ class TestOnIncidentUpdated:
         mock_followup.assert_called_once()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_captain_invited_to_channel(self, mock_slack):
+    def test_captain_invited_to_channel(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         captain = User.objects.create_user(
@@ -4350,7 +4552,9 @@ class TestOnIncidentUpdated:
     @patch("firetower.slack_app.handlers.dumpslack.trigger_slack_dump_async")
     @patch("firetower.slack_app.bolt.get_bolt_app")
     @patch("firetower.incidents.hooks._slack_service")
-    def test_visibility_posted_separately(self, mock_slack, mock_bolt, mock_dump_async):
+    def test_visibility_posted_separately(
+        self, mock_slack: MagicMock, mock_bolt: MagicMock, mock_dump_async: MagicMock
+    ):
         mock_slack.parse_channel_id_from_url.return_value = "C12345"
 
         incident = self._make_incident(status=IncidentStatus.MITIGATED, is_private=True)
@@ -4380,7 +4584,12 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks._slack_service")
     def test_syncs_linear_priority_on_severity_change(
-        self, mock_slack, mock_get_linear, settings, severity, priority
+        self,
+        mock_slack: MagicMock,
+        mock_get_linear: MagicMock,
+        settings: Settings,
+        severity: IncidentSeverity,
+        priority: int,
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_slack.parse_channel_id_from_url.return_value = None
@@ -4397,7 +4606,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks._slack_service")
     def test_syncs_linear_assignee_on_captain_change(
-        self, mock_slack, mock_get_linear, settings
+        self, mock_slack: MagicMock, mock_get_linear: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_slack.parse_channel_id_from_url.return_value = None
@@ -4425,7 +4634,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks._slack_service")
     def test_unassigns_linear_parent_when_no_captain(
-        self, mock_slack, mock_get_linear, settings
+        self, mock_slack: MagicMock, mock_get_linear: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_slack.parse_channel_id_from_url.return_value = None
@@ -4443,7 +4652,7 @@ class TestOnIncidentUpdated:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks._slack_service")
     def test_does_not_sync_linear_assignee_without_captain_change(
-        self, mock_slack, mock_get_linear, settings
+        self, mock_slack: MagicMock, mock_get_linear: MagicMock, settings: Settings
     ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         mock_slack.parse_channel_id_from_url.return_value = None
@@ -4461,7 +4670,9 @@ class TestOnIncidentUpdated:
 @pytest.mark.django_db
 class TestOnStatusChannelRequested:
     @patch("firetower.incidents.hooks._slack_service")
-    def test_creates_status_channel_for_low_severity(self, mock_slack, settings):
+    def test_creates_status_channel_for_low_severity(
+        self, mock_slack: MagicMock, settings: Settings
+    ):
         settings.SLACK = {"AUTO_INVITE": {}}
         mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
         mock_slack.create_channel.return_value = "C_STATUS"
@@ -4483,7 +4694,7 @@ class TestOnStatusChannelRequested:
         ).exists()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_when_status_channel_exists(self, mock_slack):
+    def test_noop_when_status_channel_exists(self, mock_slack: MagicMock):
         mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
         incident = Incident.objects.create(title="Minor", severity=IncidentSeverity.P3)
         ExternalLink.objects.create(
@@ -4502,7 +4713,7 @@ class TestOnStatusChannelRequested:
         mock_slack.create_channel.assert_not_called()
 
     @patch("firetower.incidents.hooks._slack_service")
-    def test_noop_without_incident_channel(self, mock_slack):
+    def test_noop_without_incident_channel(self, mock_slack: MagicMock):
         incident = Incident.objects.create(title="Minor", severity=IncidentSeverity.P3)
 
         on_status_channel_requested(incident)

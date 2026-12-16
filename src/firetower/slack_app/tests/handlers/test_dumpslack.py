@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth.models import User
+from pytest_django import Settings
 from slack_sdk.errors import SlackApiError
 
 from firetower.incidents.models import Incident, IncidentSeverity
@@ -19,7 +21,7 @@ from firetower.slack_app.handlers.dumpslack import (
 
 
 class TestResolveUserEmails:
-    def _mock_profile(self, external_id, email):
+    def _mock_profile(self, external_id: str, email: str):
         p = MagicMock()
         p.external_id = external_id
         p.user.email = email
@@ -69,7 +71,11 @@ class TestResolveUserEmails:
 
 
 class TestGetChannelMessages:
-    def _make_service(self, messages=None, replies=None):
+    def _make_service(
+        self,
+        messages: list[dict[str, Any]] | None = None,
+        replies: list[dict[str, str]] | None = None,
+    ):
         service = MagicMock(spec=SlackService)
         service.bot_token = ""
         service.get_channel_history.return_value = messages or []
@@ -357,7 +363,9 @@ class TestIsSlackUrl:
 
 
 class TestDownloadImage:
-    def _mock_session(self, response=None, side_effect=None):
+    def _mock_session(
+        self, response: MagicMock | None = None, side_effect: Exception | None = None
+    ):
         mock_session = MagicMock()
         if side_effect is not None:
             mock_session.get.side_effect = side_effect
@@ -459,7 +467,7 @@ class TestTriggerSlackDump:
     @pytest.mark.parametrize("metadata_fails", [False, True])
     @pytest.mark.parametrize("has_captain", [False, True])
     def test_refreshes_existing_page_metadata(
-        self, settings, metadata_fails, has_captain
+        self, settings: Settings, metadata_fails: bool, has_captain: bool
     ):
         settings.FIRETOWER_BASE_URL = "https://firetower.example.com"
         client = MagicMock()
@@ -698,7 +706,7 @@ class TestTriggerSlackDump:
 
 
 class TestHandleDumpslackCommand:
-    def _make_args(self, notion_config=None, channel_id="C123"):
+    def _make_args(self, notion_config: None = None, channel_id: str = "C123"):
         ack = MagicMock()
         respond = MagicMock()
         client = MagicMock()
@@ -804,10 +812,10 @@ class TestBackfillMilestones:
     )
 
     @pytest.fixture(autouse=True)
-    def disable_hooks(self, settings):
+    def disable_hooks(self, settings: Settings):
         settings.HOOKS_ENABLED = False
 
-    def _create_incident(self, **kwargs):
+    def _create_incident(self, **kwargs: datetime | int):
         defaults = {
             "title": "Test incident",
             "severity": IncidentSeverity.P1,

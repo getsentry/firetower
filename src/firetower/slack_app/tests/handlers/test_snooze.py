@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from firetower.incidents.models import IncidentStatus
+from firetower.incidents.models import Incident, IncidentStatus
 from firetower.slack_app.bolt import handle_command
 from firetower.slack_app.handlers.snooze import (
     handle_snooze_command,
@@ -32,7 +32,7 @@ def _view(
 
 @pytest.mark.django_db
 class TestSnoozeCommand:
-    def test_opens_modal(self, incident):
+    def test_opens_modal(self, incident: Incident):
         ack = MagicMock()
         respond = MagicMock()
 
@@ -56,7 +56,7 @@ class TestSnoozeCommand:
         assert "max_value" not in days_element
         assert "optional" not in view["blocks"][2]
 
-    def test_routed_from_slash_command(self, incident):
+    def test_routed_from_slash_command(self, incident: Incident):
         with patch("firetower.slack_app.bolt.handle_snooze_command") as mock_handler:
             handle_command(
                 MagicMock(),
@@ -67,7 +67,7 @@ class TestSnoozeCommand:
 
         mock_handler.assert_called_once()
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         respond = MagicMock()
 
         handle_snooze_command(
@@ -80,7 +80,9 @@ class TestSnoozeCommand:
         "status",
         [IncidentStatus.POSTMORTEM, IncidentStatus.DONE, IncidentStatus.CANCELED],
     )
-    def test_rejects_incidents_without_quiet_channel_reminders(self, incident, status):
+    def test_rejects_incidents_without_quiet_channel_reminders(
+        self, incident: Incident, status: IncidentStatus
+    ):
         incident.status = status
         incident.save()
         respond = MagicMock()
@@ -101,7 +103,7 @@ class TestSnoozeCommand:
 
 @pytest.mark.django_db
 class TestSnoozeSubmission:
-    def test_snoozes_and_posts_reason(self, incident):
+    def test_snoozes_and_posts_reason(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
 
@@ -120,7 +122,7 @@ class TestSnoozeSubmission:
             "Reason: “Waiting on customer”",
         )
 
-    def test_resubmitting_replaces_snooze(self, incident):
+    def test_resubmitting_replaces_snooze(self, incident: Incident):
         client = MagicMock()
 
         with patch("firetower.slack_app.handlers.snooze.timezone") as mock_tz:
@@ -140,7 +142,7 @@ class TestSnoozeSubmission:
             "<@U_OTHER> snoozed incident status nudges for 1 day."
         )
 
-    def test_escapes_reason(self, incident):
+    def test_escapes_reason(self, incident: Incident):
         client = MagicMock()
 
         handle_snooze_submission(
@@ -165,7 +167,9 @@ class TestSnoozeSubmission:
             (_view(days="2.5"), "days_block"),
         ],
     )
-    def test_rejects_invalid_form(self, incident, view, block):
+    def test_rejects_invalid_form(
+        self, incident: Incident, view: dict[str, Any], block: str
+    ):
         ack = MagicMock()
         client = MagicMock()
 
@@ -176,7 +180,7 @@ class TestSnoozeSubmission:
         assert incident.nudges_snoozed_until is None
         client.chat_postMessage.assert_not_called()
 
-    def test_missing_incident_notifies_submitter(self, db):
+    def test_missing_incident_notifies_submitter(self, db: None):
         client = MagicMock()
         view = _view()
         view["private_metadata"] = "C_UNKNOWN"

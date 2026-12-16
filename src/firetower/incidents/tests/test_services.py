@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth.models import User
 from django.utils import timezone
+from pytest_django import Settings
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import (
@@ -414,7 +415,7 @@ class TestSyncIncidentParticipantsFromSlack:
 
 @pytest.mark.django_db
 class TestSyncLinearParentIssueStatus:
-    def _make_incident(self, status=IncidentStatus.ACTIVE):
+    def _make_incident(self, status: IncidentStatus = IncidentStatus.ACTIVE):
         return Incident.objects.create(
             title="Test Incident",
             status=status,
@@ -423,7 +424,7 @@ class TestSyncLinearParentIssueStatus:
         )
 
     @pytest.fixture(autouse=True)
-    def _linear_settings(self, settings):
+    def _linear_settings(self, settings: Settings):
         settings.LINEAR = {"TEAM_ID": "team-1", "API_KEY": "key"}
 
     @pytest.mark.parametrize(
@@ -436,7 +437,9 @@ class TestSyncLinearParentIssueStatus:
             (IncidentStatus.CANCELED, "canceled", "state-canceled"),
         ],
     )
-    def test_mirrors_incident_status(self, incident_status, target_state, state_id):
+    def test_mirrors_incident_status(
+        self, incident_status: IncidentStatus, target_state: str, state_id: str
+    ):
         incident = self._make_incident(status=incident_status)
 
         with patch("firetower.incidents.services._get_linear_service") as mock_get:

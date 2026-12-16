@@ -25,7 +25,7 @@ NOW = datetime(2026, 11, 17, 12, tzinfo=UTC)
         ("all", None),
     ],
 )
-def test_presets(key, expected):
+def test_presets(key: str, expected: datetime | None):
     assert get_range_start(key, NOW) == expected
 
 
@@ -59,7 +59,9 @@ def test_presets(key, expected):
         ),
     ],
 )
-def test_calendar_months_handle_month_end_and_leap_years(now, key, expected):
+def test_calendar_months_handle_month_end_and_leap_years(
+    now: datetime, key: str, expected: datetime
+):
     assert get_range_start(key, now) == expected
 
 
@@ -75,8 +77,11 @@ def test_calendar_months_handle_month_end_and_leap_years(now, key, expected):
         ("12m", "Monthly", 13),
     ],
 )
-def test_periods_cover_ranges_without_gaps_or_overlap(key, interval, count):
+def test_periods_cover_ranges_without_gaps_or_overlap(
+    key: str, interval: str, count: int
+):
     start = get_range_start(key, NOW)
+    assert start is not None
     label, periods = get_trend_periods(start, NOW)
     assert label == interval
     assert len(periods) == count
@@ -121,7 +126,9 @@ def test_empty_history_and_exact_midnight_still_have_a_current_bucket():
         ),
     ],
 )
-def test_auto_refresh_cutoff_is_six_calendar_months_in_utc(now, expected):
+def test_auto_refresh_cutoff_is_six_calendar_months_in_utc(
+    now: datetime, expected: datetime
+):
     assert get_auto_refresh_cutoff(now) == expected
 
 
