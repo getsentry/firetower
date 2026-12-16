@@ -1,5 +1,4 @@
-from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar, NotRequired, TypedDict, cast
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -8,7 +7,9 @@ from django.db import transaction
 from django.db.models.functions import Lower
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.fields import empty
 
+from firetower.auth.models import get_user_profile
 from firetower.auth.serializers import UserSerializer
 from firetower.auth.services import get_or_create_user_from_email
 
@@ -47,8 +48,7 @@ from .timeline.events import (
 from .timeline.render import render_timeline_event
 
 
-@dataclass
-class ParticipantData:
+class ParticipantData(TypedDict):
     """Structure of serialized participant data."""
 
     name: str
@@ -70,7 +70,7 @@ class IncidentListUISerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Incident
-        fields = [
+        fields = (
             "id",
             "title",
             "description",
@@ -82,8 +82,8 @@ class IncidentListUISerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "captain",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
 
     def get_captain(self, obj: Incident) -> str | None:
         if obj.captain:
@@ -111,7 +111,7 @@ class ParticipantSerializer(serializers.Serializer):
         """Get role from context, or determine based on incident"""
         # If role is explicitly provided in context, use it
         explicit_role = self.context.get("role")
-        if explicit_role:
+        if isinstance(explicit_role, str) and explicit_role:
             return explicit_role
 
         # Otherwise determine from incident
@@ -124,6 +124,15 @@ class ParticipantSerializer(serializers.Serializer):
         elif incident.reporter == obj:
             return "Reporter"
         return "Participant"
+
+
+def _serialize_participant(
+    user: User, incident: Incident, role: str
+) -> ParticipantData:
+    serializer = ParticipantSerializer(
+        user, context={"incident": incident, "role": role}
+    )
+    return cast(ParticipantData, serializer.data)
 
 
 class IncidentDetailUISerializer(serializers.ModelSerializer):
@@ -163,7 +172,7 @@ class IncidentDetailUISerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Incident
-        fields = [
+        fields = (
             "id",
             "title",
             "description",
@@ -186,8 +195,8 @@ class IncidentDetailUISerializer(serializers.ModelSerializer):
             "time_mitigated",
             "time_recovered",
             "total_downtime",
-        ]
-        read_only_fields = [
+        )
+        read_only_fields = (
             "id",
             "created_at",
             "updated_at",
@@ -196,7 +205,7 @@ class IncidentDetailUISerializer(serializers.ModelSerializer):
             "time_analyzed",
             "time_mitigated",
             "time_recovered",
-        ]
+        )
 
     def get_participants(self, obj: Incident) -> list[ParticipantData]:
         """
@@ -207,32 +216,29 @@ class IncidentDetailUISerializer(serializers.ModelSerializer):
         2. Reporter (if exists) - same user can appear twice if also captain
         3. Other participants (excluding captain/reporter)
         """
-        participants_list = []
-        seen_users = set()
+        participants_list: list[ParticipantData] = []
+        seen_users: set[int] = set()
 
         # Add captain first with explicit role
         if obj.captain:
-            serializer = ParticipantSerializer(
-                obj.captain, context={"incident": obj, "role": "Captain"}
+            participants_list.append(
+                _serialize_participant(obj.captain, obj, "Captain")
             )
-            participants_list.append(serializer.data)
             seen_users.add(obj.captain.id)
 
         # Add reporter second with explicit role (even if same as captain)
         if obj.reporter:
-            serializer = ParticipantSerializer(
-                obj.reporter, context={"incident": obj, "role": "Reporter"}
+            participants_list.append(
+                _serialize_participant(obj.reporter, obj, "Reporter")
             )
-            participants_list.append(serializer.data)
             seen_users.add(obj.reporter.id)
 
         # Add other participants (excluding those who are captain or reporter)
         for participant in obj.participants.all():
             if participant.id not in seen_users:
-                serializer = ParticipantSerializer(
-                    participant, context={"incident": obj, "role": "Participant"}
+                participants_list.append(
+                    _serialize_participant(participant, obj, "Participant")
                 )
-                participants_list.append(serializer.data)
                 seen_users.add(participant.id)
 
         return participants_list
@@ -245,8 +251,8 @@ class IncidentStatusSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Incident
-        fields = ["id", "status"]
-        read_only_fields = ["id", "status"]
+        fields = ("id", "status")
+        read_only_fields = ("id", "status")
 
 
 class TimelineEventSerializer(serializers.ModelSerializer):
@@ -255,7 +261,7 @@ class TimelineEventSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TimelineEvent
-        fields = [
+        fields = (
             "id",
             "source",
             "event_type",
@@ -266,7 +272,7 @@ class TimelineEventSerializer(serializers.ModelSerializer):
             "payload",
             "link_url",
             "external_id",
-        ]
+        )
         read_only_fields = fields
 
     def get_summary(self, obj: TimelineEvent) -> str:
@@ -307,7 +313,7 @@ class IncidentReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Incident
-        fields = [
+        fields = (
             "id",
             "title",
             "description",
@@ -332,7 +338,7 @@ class IncidentReadSerializer(serializers.ModelSerializer):
             "time_mitigated",
             "time_recovered",
             "total_downtime",
-        ]
+        )
 
     def get_captain(self, obj: Incident) -> str | None:
         """Return captain email or None if not set"""
@@ -350,9 +356,11 @@ class IncidentReadSerializer(serializers.ModelSerializer):
 class UserEmailField(serializers.EmailField):
     """Field that accepts email and converts to User instance."""
 
-    def run_validation(self, data: str) -> User:
+    def run_validation(self, data: object = empty) -> User:
         # Validate as email first (runs email format validators)
         email = super().run_validation(data)
+        if not isinstance(email, str):
+            raise serializers.ValidationError("Enter a valid email address.")
         # Get or create user from email (provisions from Slack if needed)
         user = get_or_create_user_from_email(email)
         if user is None:
@@ -422,7 +430,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Incident
-        fields = [
+        fields = (
             "id",
             "title",
             "description",
@@ -445,8 +453,8 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
             "time_recovered",
             "total_downtime",
             "create_status_channel",
-        ]
-        extra_kwargs = {
+        )
+        extra_kwargs: ClassVar[dict[str, dict[str, bool]]] = {
             "is_private": {"required": False},
             "service_tier": {"required": False},
         }
@@ -517,7 +525,9 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
         return value
 
-    def _auto_compute_downtime(self, instance: Incident, validated_data: dict) -> None:
+    def _auto_compute_downtime(
+        self, instance: Incident, validated_data: dict[str, Any]
+    ) -> None:
         if "total_downtime" in validated_data:
             return
         if (
@@ -543,7 +553,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
             return request_user
         return None
 
-    def create(self, validated_data: dict) -> Incident:
+    def create(self, validated_data: dict[str, Any]) -> Incident:
         """Create incident with external links and tags."""
         external_links_data = validated_data.pop("external_links", None)
         affected_service_tag_names = validated_data.pop(
@@ -566,6 +576,8 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
         actor = self._get_actor()
         with transaction.atomic():
             incident = super().create(validated_data)
+            if not isinstance(incident, Incident):
+                raise TypeError("ModelSerializer.create returned a non-Incident")
 
             if identity is not None:
                 incident._allocated_identity = identity
@@ -625,7 +637,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
         return incident
 
-    def update(self, instance: Incident, validated_data: dict) -> Incident:
+    def update(self, instance: Incident, validated_data: dict[str, Any]) -> Incident:
         """Update an incident and its serializer-managed related data."""
         external_links_data = validated_data.pop("external_links", None)
         affected_service_tag_names = validated_data.pop(
@@ -655,7 +667,10 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
             old_captain_id = instance.captain_id
             old_is_private = instance.is_private
 
-            instance = super().update(instance, validated_data)
+            updated = super().update(instance, validated_data)
+            if not isinstance(updated, Incident):
+                raise TypeError("ModelSerializer.update returned a non-Incident")
+            instance = updated
 
             status_channel_linked = False
             if external_links_data is not None:
@@ -792,7 +807,7 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 class TagSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
-        fields = ["name"]
+        fields = ("name",)
 
     def to_representation(self, instance: Tag) -> str:
         return instance.name
@@ -801,7 +816,7 @@ class TagSerializer(serializers.ModelSerializer):
 class TagCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
-        fields = ["name", "type"]
+        fields = ("name", "type")
 
     def validate_type(self, value: str) -> str:
         if value not in USER_ADDABLE_TAG_TYPES:
@@ -824,7 +839,7 @@ class ActionItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ActionItem
-        fields = [
+        fields: tuple[str, ...] = (
             "linear_identifier",
             "title",
             "status",
@@ -834,7 +849,7 @@ class ActionItemSerializer(serializers.ModelSerializer):
             "assignee_avatar_url",
             "url",
             "slo_deadline",
-        ]
+        )
 
     def get_assignee_name(self, obj: ActionItem) -> str | None:
         if obj.assignee:
@@ -842,13 +857,21 @@ class ActionItemSerializer(serializers.ModelSerializer):
         return None
 
     def get_assignee_avatar_url(self, obj: ActionItem) -> str | None:
-        if obj.assignee and hasattr(obj.assignee, "userprofile"):
-            return obj.assignee.userprofile.avatar_url or None
-        return None
+        profile = get_user_profile(obj.assignee) if obj.assignee else None
+        return (profile.avatar_url or None) if profile is not None else None
 
     def get_slo_deadline(self, obj: ActionItem) -> str | None:
         deadline = obj.deadline
         return deadline.isoformat() if deadline else None
+
+
+class ActionItemDashboardQuery(TypedDict):
+    time_range: str
+    view: str
+    page: int
+    severity: NotRequired[str]
+    team: NotRequired[str]
+    q: NotRequired[str]
 
 
 class ActionItemDashboardQuerySerializer(serializers.Serializer):
@@ -888,7 +911,7 @@ class DashboardActionItemSerializer(ActionItemSerializer):
     )
 
     class Meta(ActionItemSerializer.Meta):
-        fields = [
+        fields = (
             *[
                 field
                 for field in ActionItemSerializer.Meta.fields
@@ -905,7 +928,7 @@ class DashboardActionItemSerializer(ActionItemSerializer):
             "due_date",
             "created_at",
             "linear_updated_at",
-        ]
+        )
 
 
 class IncidentOrRedirectReadSerializer(serializers.Serializer):

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from django.db.models import Q, QuerySet
+from django.http import HttpRequest
 from django.utils import timezone as django_timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
@@ -28,7 +29,7 @@ def parse_date_param(value: str) -> datetime | None:
 
 
 def filter_by_date_range(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     """Apply created_after and created_before filters to queryset."""
     created_after = request.GET.get("created_after")
@@ -58,7 +59,7 @@ def filter_by_date_range(
 
 
 def filter_by_severity(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     """Apply severity filter to queryset. Expects severity param in GET (can be repeated for multiple values)."""
     severity_filters = request.GET.getlist("severity")
@@ -81,7 +82,7 @@ def filter_by_severity(
 
 def filter_by_status(
     queryset: QuerySet[Incident],
-    request: Request,
+    request: HttpRequest | Request,
     default: list[str] | None = None,
 ) -> QuerySet[Incident]:
     status_filters = request.GET.getlist("status")
@@ -101,7 +102,7 @@ def filter_by_status(
 
 
 def filter_by_service_tier(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     service_tier_filters = request.GET.getlist("service_tier")
     if service_tier_filters:
@@ -136,7 +137,7 @@ TAG_FILTER_PARAMS = {
 
 
 def filter_by_tags(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     applied = False
     for param_name, field_name in TAG_FILTER_PARAMS.items():
@@ -160,7 +161,7 @@ def filter_by_tags(
 
 
 def filter_by_captain(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     captain_emails = request.GET.getlist("captain")
     if captain_emails:
@@ -178,7 +179,7 @@ def filter_by_captain(
 
 
 def filter_by_reporter(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     reporter_emails = request.GET.getlist("reporter")
     if reporter_emails:
@@ -196,7 +197,7 @@ def filter_by_reporter(
 
 
 def filter_by_participant(
-    queryset: QuerySet[Incident], request: Request
+    queryset: QuerySet[Incident], request: HttpRequest | Request
 ) -> QuerySet[Incident]:
     participant_emails = request.GET.getlist("participant")
     if participant_emails:

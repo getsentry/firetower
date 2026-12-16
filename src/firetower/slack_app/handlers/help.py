@@ -1,7 +1,7 @@
 from typing import Any
 
 
-def handle_help_command(ack: Any, command: dict, respond: Any) -> None:
+def handle_help_command(ack: Any, command: dict[str, Any], respond: Any) -> None:
     ack()
     cmd = command.get("command", "/ft")
     respond(

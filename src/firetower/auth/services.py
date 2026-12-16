@@ -1,11 +1,17 @@
 import logging
+from typing import Any
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator, validate_email
 from django.db import IntegrityError
 
-from firetower.auth.models import ExternalProfile, ExternalProfileType
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    get_user_profile,
+    require_user_profile,
+)
 from firetower.integrations.services import SlackRateLimitRetry, SlackService
 
 logger = logging.getLogger(__name__)
@@ -13,7 +19,7 @@ _slack_service = SlackService()
 
 
 def _get_or_create_inactive_slack_user(
-    slack_user_id: str, slack_user_info: dict
+    slack_user_id: str, slack_user_info: dict[str, Any]
 ) -> User:
     first_name = slack_user_info.get("first_name", "")
     last_name = slack_user_info.get("last_name", "")
@@ -127,8 +133,8 @@ def sync_user_profile_from_slack(
         user.save()
         logger.info(f"Updated profile from Slack for {user.email}")
 
-    if avatar_url and hasattr(user, "userprofile"):
-        profile = user.userprofile
+    profile = get_user_profile(user)
+    if avatar_url and profile is not None:
         if profile.avatar_url != avatar_url:
             try:
                 URLValidator(schemes=["https"])(avatar_url)
@@ -140,13 +146,9 @@ def sync_user_profile_from_slack(
                 logger.warning(f"Invalid or insecure avatar URL: {avatar_url}")
 
     timezone = slack_profile.get("timezone", "")
-    if (
-        timezone
-        and hasattr(user, "userprofile")
-        and user.userprofile.timezone != timezone
-    ):
-        user.userprofile.timezone = timezone
-        user.userprofile.save(update_fields=["timezone"])
+    if timezone and profile is not None and profile.timezone != timezone:
+        profile.timezone = timezone
+        profile.save(update_fields=["timezone"])
         logger.info(f"Updated timezone for user {user.email}")
         needs_save = True
 
@@ -208,18 +210,19 @@ def get_or_create_user_from_email(email: str) -> User | None:
 
     user = _get_or_create_user_by_email(email, first_name, last_name)
 
-    if avatar_url and not user.userprofile.avatar_url:
+    profile = require_user_profile(user)
+    if avatar_url and not profile.avatar_url:
         try:
             URLValidator(schemes=["https"])(avatar_url)
-            user.userprofile.avatar_url = avatar_url
-            user.userprofile.save()
+            profile.avatar_url = avatar_url
+            profile.save()
         except ValidationError:
             logger.warning(f"Invalid avatar URL for email {email}")
 
     timezone = slack_profile.get("timezone", "") if slack_profile else ""
-    if timezone and not user.userprofile.timezone:
-        user.userprofile.timezone = timezone
-        user.userprofile.save(update_fields=["timezone"])
+    if timezone and not profile.timezone:
+        profile.timezone = timezone
+        profile.save(update_fields=["timezone"])
 
     if slack_user_id:
         ExternalProfile.objects.get_or_create(
@@ -276,18 +279,19 @@ def get_or_create_user_from_slack_id(slack_user_id: str) -> User | None:
 
     user = _get_or_create_user_by_email(email, first_name, last_name)
 
-    if avatar_url and not user.userprofile.avatar_url:
+    profile = require_user_profile(user)
+    if avatar_url and not profile.avatar_url:
         try:
             URLValidator(schemes=["https"])(avatar_url)
-            user.userprofile.avatar_url = avatar_url
-            user.userprofile.save()
+            profile.avatar_url = avatar_url
+            profile.save()
         except ValidationError:
             logger.warning(f"Invalid avatar URL for Slack user {slack_user_id}")
 
     timezone = slack_user_info.get("timezone", "")
-    if timezone and not user.userprofile.timezone:
-        user.userprofile.timezone = timezone
-        user.userprofile.save(update_fields=["timezone"])
+    if timezone and not profile.timezone:
+        profile.timezone = timezone
+        profile.save(update_fields=["timezone"])
 
     ExternalProfile.objects.get_or_create(
         user=user,

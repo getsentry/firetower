@@ -64,7 +64,9 @@ def _build_snooze_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
     }
 
 
-def handle_snooze_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_snooze_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)
@@ -92,7 +94,9 @@ def handle_snooze_command(ack: Any, body: dict, command: dict, respond: Any) -> 
     )
 
 
-def handle_snooze_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
+def handle_snooze_submission(
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
+) -> None:
     values = view.get("state", {}).get("values", {})
     channel_id = view.get("private_metadata", "")
     days_value = values.get("days_block", {}).get("days", {}).get("value") or ""

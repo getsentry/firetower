@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import batched
+from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.conf import settings
@@ -9,7 +10,7 @@ from django.db.models import Q
 from django.utils import timezone
 from jinja2 import Environment, TemplateError
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfileType, get_external_profile
 from firetower.incidents.action_item_periods import get_auto_refresh_cutoff
 from firetower.incidents.hooks import HIGH_SEVERITIES
 from firetower.incidents.models import (
@@ -45,7 +46,7 @@ class NagTier:
     comment_setting_key: str
 
 
-def _build_nag_tiers(linear: dict) -> dict[int, NagTier]:
+def _build_nag_tiers(linear: dict[str, Any]) -> dict[int, NagTier]:
     candidates: list[tuple[tuple[int, ...], NagTier]] = [
         (
             HIGH_PRIORITY_VALUES,
@@ -82,7 +83,7 @@ _NAG_TEMPLATE_ENV = Environment(autoescape=False)
 MISFILED_ACTION_ITEM_REMINDER_MARKER = "Firetower action-item team reminder"
 
 
-def _remind_misfiled_action_item_creators(linear: dict) -> None:
+def _remind_misfiled_action_item_creators(linear: dict[str, Any]) -> None:
     if not linear.get("SYNC_IDENTIFIERS", False):
         return
 
@@ -246,9 +247,7 @@ def send_action_item_reminder() -> None:
             )
             return
 
-        profile = recipient.external_profiles.filter(
-            type=ExternalProfileType.SLACK
-        ).first()
+        profile = get_external_profile(recipient, ExternalProfileType.SLACK)
         if profile is None:
             logger.info(
                 "No Slack profile for user %s, skipping DM for action item %s",

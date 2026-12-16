@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from django.db import models
 from django.db.models import Q, QuerySet
 
@@ -27,7 +28,7 @@ class UserProfile(models.Model):
     """
 
     user = models.OneToOneField(
-        "auth.User", on_delete=models.CASCADE, related_name="userprofile"
+        User, on_delete=models.CASCADE, related_name="userprofile"
     )
     avatar_url = models.URLField(blank=True)
     timezone = models.CharField(max_length=64, blank=True)
@@ -50,7 +51,7 @@ class UserProfile(models.Model):
         Returns:
             ExternalProfile instance or None
         """
-        return self.user.external_profiles.filter(type=profile_type).first()
+        return get_external_profile(self.user, profile_type)
 
     def get_slack_id(self) -> str | None:
         """Convenience method for getting Slack user ID"""
@@ -82,17 +83,33 @@ class ExternalProfile(models.Model):
     """
 
     user = models.ForeignKey(
-        "auth.User", on_delete=models.CASCADE, related_name="external_profiles"
+        User, on_delete=models.CASCADE, related_name="external_profiles"
     )
     type = models.CharField(max_length=20, choices=ExternalProfileType.choices)
     external_id = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = [("user", "type")]
-        indexes = [
-            models.Index(fields=["type", "external_id"]),
-        ]
+        unique_together = (("user", "type"),)
+        indexes = (models.Index(fields=["type", "external_id"]),)
 
     def __str__(self) -> str:
         return f"{self.user.username} - {self.type}: {self.external_id}"
+
+
+def get_user_profile(user: User) -> UserProfile | None:
+    """Return the user's profile through the reverse accessor, or None if it is missing."""
+    profile = getattr(user, "userprofile", None)
+    return profile if isinstance(profile, UserProfile) else None
+
+
+def require_user_profile(user: User) -> UserProfile:
+    """Return the user's profile, which the post_save signal creates with the user."""
+    profile = get_user_profile(user)
+    if profile is None:
+        raise UserProfile.DoesNotExist(f"User {user.pk} has no profile")
+    return profile
+
+
+def get_external_profile(user: User, profile_type: str) -> ExternalProfile | None:
+    return ExternalProfile.objects.filter(user=user, type=profile_type).first()

@@ -3,6 +3,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from firetower.json_values import optional_str
+
 logger = logging.getLogger(__name__)
 
 # OpenRouter model slug; routes to Google's Gemini 2.5 Flash.
@@ -135,7 +137,7 @@ class GenAIService:
         )
         # OpenRouter allows structured content parts, but a text completion
         # returns a plain string; ignore anything non-str defensively.
-        return content if isinstance(content, str) and content else None
+        return optional_str(content) or None
 
     def generate_timeline(
         self,

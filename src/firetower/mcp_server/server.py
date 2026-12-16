@@ -8,6 +8,7 @@ Deployed as its own Cloud Run service over Streamable HTTP.
 """
 
 import logging
+from typing import Any
 
 from fastmcp import FastMCP
 from starlette.middleware import Middleware
@@ -40,7 +41,7 @@ async def favicon(_request: Request) -> Response:
 
 def create_mcp(config: MCPConfig | None = None) -> FastMCP:
     config = config or MCPConfig.from_env()
-    provider_kwargs: dict = {
+    provider_kwargs: dict[str, Any] = {
         "client_id": config.google_client_id,
         "client_secret": config.google_client_secret,
         "base_url": config.base_url,

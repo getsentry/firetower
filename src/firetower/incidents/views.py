@@ -2,15 +2,16 @@ import logging
 import re
 from collections import defaultdict
 from dataclasses import asdict
+from typing import Any, cast
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Case, Count, F, QuerySet, When
-from django.http import Http404
+from django.http import Http404, HttpRequest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotAuthenticated, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -39,6 +40,7 @@ from .models import (
 )
 from .permissions import IncidentPermission, IncidentStatusPermission
 from .reporting_utils import (
+    ReportPeriod,
     build_incidents_by_tag,
     compute_regions,
     get_month_periods,
@@ -46,6 +48,7 @@ from .reporting_utils import (
     get_year_periods,
 )
 from .serializers import (
+    ActionItemDashboardQuery,
     ActionItemDashboardQuerySerializer,
     ActionItemSerializer,
     IncidentListUISerializer,
@@ -85,9 +88,23 @@ def parse_incident_id(incident_id: str) -> int:
     return int(match.group(1))
 
 
+def _authenticated_user(request: HttpRequest | Request) -> User:
+    user = request.user
+    if not isinstance(user, User):
+        raise NotAuthenticated
+    return user
+
+
 def _get_visible_incident(
     queryset: QuerySet[Incident], numeric_id: int, user: User
 ) -> Incident:
+    incident, _ = _find_visible_incident(queryset, numeric_id, user)
+    return incident
+
+
+def _find_visible_incident(
+    queryset: QuerySet[Incident], numeric_id: int, user: User
+) -> tuple[Incident, ParticipantsSyncStats | None]:
     """Get an incident, syncing Slack participants first if needed for private incidents.
 
     Slack commands let channel members interact with private incidents, but
@@ -99,7 +116,7 @@ def _get_visible_incident(
     visible_qs = filter_visible_to_user(queryset, user)
     incident = visible_qs.filter(id=numeric_id).first()
     if incident is not None:
-        return incident
+        return incident, None
 
     # Not visible yet -- if the incident exists and is private, the user
     # might be a Slack channel member who hasn't been synced to the DB.
@@ -107,9 +124,9 @@ def _get_visible_incident(
     if incident is None or not incident.is_private:
         raise Http404
 
+    stats = None
     try:
         stats = sync_incident_participants_from_slack(incident, force=True)
-        incident._visibility_sync_stats = stats
     except Exception:
         logger.exception(
             f"Failed to sync participants for incident {incident.id} during visibility check"
@@ -119,7 +136,7 @@ def _get_visible_incident(
     if not incident.is_visible_to_user(user):
         raise Http404
 
-    return incident
+    return incident, stats
 
 
 class IncidentListUIView(generics.ListAPIView):
@@ -140,7 +157,7 @@ class IncidentListUIView(generics.ListAPIView):
 
     def get_queryset(self) -> QuerySet[Incident]:
         queryset = Incident.objects.select_related("captain")
-        queryset = filter_visible_to_user(queryset, self.request.user)
+        queryset = filter_visible_to_user(queryset, _authenticated_user(self.request))
         queryset = filter_by_status(
             queryset, self.request, default=["Active", "Mitigated"]
         )
@@ -190,15 +207,14 @@ class IncidentDetailUIView(generics.RetrieveAPIView):
         incident_id = self.kwargs["incident_id"]
         numeric_id = parse_incident_id(incident_id)
         incident = _get_visible_incident(
-            self.get_queryset(), numeric_id, self.request.user
+            self.get_queryset(), numeric_id, _authenticated_user(self.request)
         )
 
         try:
             sync_incident_participants_from_slack(incident)
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Failed to sync participants for incident {incident.id}: {e}",
-                exc_info=True,
             )
 
         return IncidentOrRedirect(incident=incident)
@@ -220,7 +236,7 @@ class IncidentListCreateAPIView(generics.ListCreateAPIView):
     Uses IncidentPermission for access control.
     """
 
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
 
     def get_serializer_class(self) -> type[serializers.Serializer]:
         """Use different serializers for list vs create"""
@@ -230,7 +246,7 @@ class IncidentListCreateAPIView(generics.ListCreateAPIView):
 
     def get_queryset(self) -> QuerySet[Incident]:
         queryset = Incident.objects.all()
-        queryset = filter_visible_to_user(queryset, self.request.user)
+        queryset = filter_visible_to_user(queryset, _authenticated_user(self.request))
         queryset = filter_by_status(queryset, self.request)
         queryset = filter_by_severity(queryset, self.request)
         queryset = filter_by_service_tier(queryset, self.request)
@@ -253,9 +269,9 @@ class IncidentRetrieveUpdateAPIView(generics.RetrieveUpdateAPIView):
     Uses IncidentPermission for access control.
     """
 
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
     lookup_field = "id"
-    http_method_names = ["get", "patch", "options", "head"]
+    http_method_names = ("get", "patch", "options", "head")
 
     def get_serializer_class(self) -> type[serializers.Serializer]:
         """Use different serializers for retrieve vs update"""
@@ -288,7 +304,7 @@ class IncidentRetrieveUpdateAPIView(generics.RetrieveUpdateAPIView):
         queryset = self.get_queryset()
 
         # Filter by visibility before lookup (404 if not visible)
-        queryset = filter_visible_to_user(queryset, self.request.user)
+        queryset = filter_visible_to_user(queryset, _authenticated_user(self.request))
 
         # Get the incident (404 if not found OR not visible)
         obj = get_object_or_404(queryset, id=numeric_id)
@@ -299,9 +315,8 @@ class IncidentRetrieveUpdateAPIView(generics.RetrieveUpdateAPIView):
         try:
             sync_incident_participants_from_slack(obj)
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Failed to sync participants for incident {obj.id}: {e}",
-                exc_info=True,
             )
 
         return obj
@@ -324,14 +339,18 @@ class IncidentStatusRetrieveAPIView(generics.RetrieveAPIView):
     404 rather than 403 — returning 403 would leak whether the incident exists.
     """
 
-    permission_classes = [IncidentPermission | IncidentStatusPermission]
+    permission_classes = (IncidentPermission | IncidentStatusPermission,)
     serializer_class = IncidentStatusSerializer
     lookup_field = "id"
 
     def get_queryset(self) -> QuerySet[Incident]:
         queryset = Incident.objects.all()
-        if not self.request.user.has_perm("incidents.view_all_incident_statuses"):
-            queryset = filter_visible_to_user(queryset, self.request.user)
+        if not _authenticated_user(self.request).has_perm(
+            "incidents.view_all_incident_statuses"
+        ):
+            queryset = filter_visible_to_user(
+                queryset, _authenticated_user(self.request)
+            )
         return queryset
 
     def get_object(self) -> Incident:
@@ -353,28 +372,19 @@ class SyncIncidentParticipantsView(generics.GenericAPIView):
     Uses IncidentPermission for access control.
     """
 
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
 
     def get_queryset(self) -> QuerySet[Incident]:
         return Incident.objects.all()
 
-    def get_object(self) -> Incident:
-        """
-        Parse INC-2000 format and check permissions.
-
-        Returns incident if found and user has access, otherwise 404.
-        """
-        incident_id = self.kwargs["incident_id"]
-        numeric_id = parse_incident_id(incident_id)
-        obj = _get_visible_incident(self.get_queryset(), numeric_id, self.request.user)
-        self.check_object_permissions(self.request, obj)
-
-        return obj
-
     def post(self, request: Request, incident_id: str) -> Response:
-        incident = self.get_object()
+        incident, visibility_stats = _find_visible_incident(
+            self.get_queryset(),
+            parse_incident_id(incident_id),
+            _authenticated_user(request),
+        )
+        self.check_object_permissions(request, incident)
 
-        visibility_stats = getattr(incident, "_visibility_sync_stats", None)
         if visibility_stats is not None:
             return Response({"success": True, "stats": asdict(visibility_stats)})
 
@@ -382,9 +392,8 @@ class SyncIncidentParticipantsView(generics.GenericAPIView):
             stats = sync_incident_participants_from_slack(incident, force=True)
             return Response({"success": True, "stats": asdict(stats)})
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Failed to force sync participants for incident {incident.id}: {e}",
-                exc_info=True,
             )
             error_stats = ParticipantsSyncStats(
                 errors=["Failed to sync participants from Slack"]
@@ -404,7 +413,7 @@ sync_incident_participants = SyncIncidentParticipantsView.as_view()
 
 
 class ActionItemListView(generics.ListAPIView):
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
     serializer_class = ActionItemSerializer
     pagination_class = None
 
@@ -421,7 +430,7 @@ class ActionItemListView(generics.ListAPIView):
         if not hasattr(self, "_incident"):
             numeric_id = parse_incident_id(self.kwargs["incident_id"])
             self._incident = _get_visible_incident(
-                Incident.objects.all(), numeric_id, self.request.user
+                Incident.objects.all(), numeric_id, _authenticated_user(self.request)
             )
             self.check_object_permissions(self.request, self._incident)
         return self._incident
@@ -432,23 +441,27 @@ class ActionItemListView(generics.ListAPIView):
         try:
             sync_action_items_from_linear(incident)
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Failed to sync action items for incident {incident.id}: {e}",
-                exc_info=True,
             )
 
-        return super().list(request, *args, **kwargs)
+        response = super().list(request, *args, **kwargs)
+        if not isinstance(response, Response):
+            raise TypeError("ListAPIView.list returned a non-Response")
+        return response
 
 
 class SyncActionItemsView(generics.GenericAPIView):
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
 
     def get_queryset(self) -> QuerySet[Incident]:
         return Incident.objects.all()
 
     def get_object(self) -> Incident:
         numeric_id = parse_incident_id(self.kwargs["incident_id"])
-        obj = _get_visible_incident(self.get_queryset(), numeric_id, self.request.user)
+        obj = _get_visible_incident(
+            self.get_queryset(), numeric_id, _authenticated_user(self.request)
+        )
         self.check_object_permissions(self.request, obj)
         return obj
 
@@ -459,9 +472,8 @@ class SyncActionItemsView(generics.GenericAPIView):
             stats = sync_action_items_from_linear(incident, force=True)
             return Response({"success": True, "stats": asdict(stats)})
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Failed to force sync action items for incident {incident.id}: {e}",
-                exc_info=True,
             )
             error_stats = ActionItemsSyncStats(
                 errors=["Failed to sync action items from Linear"]
@@ -481,7 +493,7 @@ sync_action_items = SyncActionItemsView.as_view()
 
 
 class TimelineEventListView(generics.ListAPIView):
-    permission_classes = [IncidentPermission]
+    permission_classes = (IncidentPermission,)
     serializer_class = TimelineEventSerializer
     pagination_class = None
 
@@ -492,7 +504,7 @@ class TimelineEventListView(generics.ListAPIView):
         if not hasattr(self, "_incident"):
             numeric_id = parse_incident_id(self.kwargs["incident_id"])
             self._incident = _get_visible_incident(
-                Incident.objects.all(), numeric_id, self.request.user
+                Incident.objects.all(), numeric_id, _authenticated_user(self.request)
             )
             self.check_object_permissions(self.request, self._incident)
         return self._incident
@@ -556,21 +568,33 @@ class TagListCreateAPIView(generics.ListCreateAPIView):
             serializer = self.get_serializer(tags, many=True)
             return Response(serializer.data)
 
-        return super().list(request, *args, **kwargs)
+        response = super().list(request, *args, **kwargs)
+        if not isinstance(response, Response):
+            raise TypeError("ListAPIView.list returned a non-Response")
+        return response
 
 
 class ActionItemDashboardView(APIView):
     def get(self, request: Request) -> Response:
         params = ActionItemDashboardQuerySerializer(data=request.query_params)
         params.is_valid(raise_exception=True)
-        options = params.validated_data
+        options = cast(ActionItemDashboardQuery, params.validated_data)
         incidents = filter_visible_to_user(
-            Incident.objects.exclude(status=IncidentStatus.CANCELED), request.user
+            Incident.objects.exclude(status=IncidentStatus.CANCELED),
+            _authenticated_user(request),
         )
-        if severity := options.pop("severity", None):
+        if severity := options.get("severity"):
             incidents = incidents.filter(severity=severity)
         return Response(
-            build_action_item_dashboard(incidents, now=timezone.now(), **options)
+            build_action_item_dashboard(
+                incidents,
+                now=timezone.now(),
+                time_range=options["time_range"],
+                view=options["view"],
+                team=options.get("team", ""),
+                q=options.get("q", ""),
+                page=options["page"],
+            )
         )
 
 
@@ -608,12 +632,12 @@ class AvailabilityView(APIView):
                         impact_type_tags__name="availability",
                         service_tier=ServiceTier.T0,
                     ),
-                    request.user,
+                    _authenticated_user(request),
                 ).prefetch_related("affected_region_tags")
             )
             incidents_by_tag = build_incidents_by_tag(incidents)
 
-        def build_periods(raw_periods: list[dict]) -> list[dict]:
+        def build_periods(raw_periods: list[ReportPeriod]) -> list[dict[str, Any]]:
             return [
                 {
                     "label": p["label"],

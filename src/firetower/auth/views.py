@@ -29,7 +29,7 @@ class UserListView(generics.ListAPIView):
             .exclude(email="")
             .order_by("email")
         )
-        search = self.request.query_params.get("search")
+        search = self.request.GET.get("search")
         if search:
             queryset = queryset.annotate(
                 full_name=Concat("first_name", Value(" "), "last_name")

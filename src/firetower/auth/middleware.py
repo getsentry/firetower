@@ -1,11 +1,13 @@
 import logging
 import os
 from collections.abc import Callable
+from typing import Any
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden
+from django.http.response import HttpResponseBase
 from django.middleware.csrf import CsrfViewMiddleware
 
 from firetower.auth.services import get_or_create_user_from_iap
@@ -135,9 +137,9 @@ class ConditionalCsrfViewMiddleware(CsrfViewMiddleware):
     def process_view(
         self,
         request: HttpRequest,
-        callback: Callable,
-        callback_args: tuple,
-        callback_kwargs: dict,
+        callback: Callable[..., HttpResponseBase],
+        callback_args: tuple[Any, ...],
+        callback_kwargs: dict[str, Any],
     ) -> HttpResponseForbidden | None:
         # Only skip CSRF for API paths (protected by JSON-only parser + CORS)
         # Django admin and other views still get CSRF protection

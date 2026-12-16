@@ -11,14 +11,14 @@ from .services import (
 )
 
 
-class ExternalLinkInline(admin.TabularInline):
+class ExternalLinkInline(admin.TabularInline[ExternalLink, Incident]):
     model = ExternalLink
     extra = 1
 
 
 @admin.register(Incident)
-class IncidentAdmin(admin.ModelAdmin):
-    list_display = [
+class IncidentAdmin(admin.ModelAdmin[Incident]):
+    list_display = (
         "incident_number_display",
         "title",
         "status",
@@ -26,26 +26,26 @@ class IncidentAdmin(admin.ModelAdmin):
         "captain",
         "is_private",
         "created_at",
-    ]
-    list_filter = ["status", "severity", "is_private", "created_at"]
-    search_fields = ["title", "description", "id"]
-    readonly_fields = ["created_at", "updated_at"]
+    )
+    list_filter = ("status", "severity", "is_private", "created_at")
+    search_fields = ("title", "description", "id")
+    readonly_fields = ("created_at", "updated_at")
 
-    filter_horizontal = [
+    filter_horizontal = (
         "participants",
         "affected_service_tags",
         "affected_region_tags",
         "root_cause_tags",
         "impact_type_tags",
-    ]
+    )
 
-    actions = [
+    actions = (
         "sync_participants_from_slack",
         "sync_action_items",
         "clear_milestones",
-    ]
+    )
 
-    inlines = [ExternalLinkInline]
+    inlines = (ExternalLinkInline,)
 
     fieldsets = (
         (
@@ -83,11 +83,9 @@ class IncidentAdmin(admin.ModelAdmin):
         ),
     )
 
+    @admin.display(description="Incident #", ordering="id")
     def incident_number_display(self, obj: Incident) -> str:
         return obj.incident_number
-
-    incident_number_display.short_description = "Incident #"
-    incident_number_display.admin_order_field = "id"
 
     @admin.action(description="Sync participants from Slack")
     def sync_participants_from_slack(
@@ -106,7 +104,7 @@ class IncidentAdmin(admin.ModelAdmin):
                     skipped_count += 1
                 else:
                     success_count += 1
-            except Exception:
+            except Exception:  # noqa: BLE001 - counts per-incident failures in a bulk action
                 error_count += 1
 
         message_parts = []
@@ -136,7 +134,7 @@ class IncidentAdmin(admin.ModelAdmin):
                     skipped_count += 1
                 else:
                     success_count += 1
-            except Exception:
+            except Exception:  # noqa: BLE001 - counts per-incident failures in a bulk action
                 error_count += 1
 
         message_parts = []
@@ -164,11 +162,11 @@ class IncidentAdmin(admin.ModelAdmin):
 
 
 @admin.register(Tag)
-class TagAdmin(admin.ModelAdmin):
-    list_display = ["name", "type", "approved", "created_at"]
-    list_filter = ["type", "approved"]
-    search_fields = ["name"]
-    actions = ["approve_tags"]
+class TagAdmin(admin.ModelAdmin[Tag]):
+    list_display = ("name", "type", "approved", "created_at")
+    list_filter = ("type", "approved")
+    search_fields = ("name",)
+    actions = ("approve_tags",)
 
     @admin.action(description="Approve selected tags")
     def approve_tags(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
@@ -177,7 +175,7 @@ class TagAdmin(admin.ModelAdmin):
 
 
 @admin.register(ExternalLink)
-class ExternalLinkAdmin(admin.ModelAdmin):
-    list_display = ["incident", "type", "url"]
-    list_filter = ["type"]
-    search_fields = ["incident__id", "url"]
+class ExternalLinkAdmin(admin.ModelAdmin[ExternalLink]):
+    list_display = ("incident", "type", "url")
+    list_filter = ("type",)
+    search_fields = ("incident__id", "url")

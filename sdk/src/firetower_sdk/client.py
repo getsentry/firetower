@@ -1,5 +1,5 @@
 import logging
-from typing import Any, cast
+from typing import Any
 
 import requests
 
@@ -30,9 +30,9 @@ class FiretowerClient:
         self,
         method: str,
         endpoint: str,
-        data: dict | None = None,
-        params: dict | None = None,
-    ) -> dict[str, Any]:
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> object:
         url = f"{self.base_url}{endpoint}"
         logger.info(f"Firetower API {method} {url}")
 
@@ -59,6 +59,21 @@ class FiretowerClient:
             error_msg = f"Firetower API request failed ({type(e).__name__})"
             logger.error(error_msg)
             raise FiretowerError(error_msg) from e
+
+    def _request_object(
+        self,
+        method: str,
+        endpoint: str,
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return _json_object(self._request(method, endpoint, data=data, params=params), endpoint)
+
+    def _request_list(self, method: str, endpoint: str) -> list[dict[str, Any]]:
+        body = self._request(method, endpoint)
+        if not isinstance(body, list):
+            raise FiretowerError(f"Firetower API returned a non-list body for {endpoint}")
+        return [_json_object(item, endpoint) for item in body]
 
     def create_incident(
         self,
@@ -90,28 +105,24 @@ class FiretowerClient:
         if impact_summary is not None:
             payload["impact_summary"] = impact_summary
 
-        response = self._request("POST", "/api/incidents/", data=payload)
-        incident_id = response["id"]
+        response = self._request_object("POST", "/api/incidents/", data=payload)
+        incident_id = response.get("id")
+        if not isinstance(incident_id, str):
+            raise FiretowerError("Firetower API response has no incident id")
         logger.info(f"Created Firetower incident {incident_id}")
         return incident_id
 
     def get_incident(self, incident_id: str) -> dict[str, Any]:
         """Get an incident by ID."""
-        return self._request("GET", f"/api/incidents/{incident_id}/")
+        return self._request_object("GET", f"/api/incidents/{incident_id}/")
 
     def get_incident_action_items(self, incident_id: str) -> list[dict[str, Any]]:
         """Get all action items for an incident."""
-        return cast(
-            list[dict[str, Any]],
-            self._request("GET", f"/api/incidents/{incident_id}/action-items/"),
-        )
+        return self._request_list("GET", f"/api/incidents/{incident_id}/action-items/")
 
     def get_incident_timeline(self, incident_id: str) -> list[dict[str, Any]]:
         """Get all timeline events for an incident in chronological order."""
-        return cast(
-            list[dict[str, Any]],
-            self._request("GET", f"/api/incidents/{incident_id}/timeline-events/"),
-        )
+        return self._request_list("GET", f"/api/incidents/{incident_id}/timeline-events/")
 
     def get_incident_status(self, incident_id: str) -> dict[str, Any]:
         """Get the status of an incident by ID.
@@ -119,7 +130,7 @@ class FiretowerClient:
         Returns only the incident's id and status. Requires the
         `incidents.view_all_incident_statuses` permission on the server.
         """
-        return self._request("GET", f"/api/incidents/{incident_id}/status/")
+        return self._request_object("GET", f"/api/incidents/{incident_id}/status/")
 
     def list_incidents(
         self,
@@ -183,11 +194,11 @@ class FiretowerClient:
             params["reporter"] = reporter
         if participant:
             params["participant"] = participant
-        return self._request("GET", "/api/incidents/", params=params)
+        return self._request_object("GET", "/api/incidents/", params=params)
 
     def update_incident(self, incident_id: str, **fields: Any) -> dict[str, Any]:
         """Update an incident with arbitrary fields."""
-        return self._request("PATCH", f"/api/incidents/{incident_id}/", data=fields)
+        return self._request_object("PATCH", f"/api/incidents/{incident_id}/", data=fields)
 
     def update_status(self, incident_id: str, status: IncidentStatus) -> dict[str, Any]:
         """Update incident status."""
@@ -213,3 +224,9 @@ class FiretowerClient:
         current_description = incident.get("description") or ""
         new_description = f"{current_description}\n\n{text}".strip()
         return self.update_incident(incident_id, description=new_description)
+
+
+def _json_object(value: object, endpoint: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise FiretowerError(f"Firetower API returned a non-object for {endpoint}")
+    return {str(key): item for key, item in value.items()}

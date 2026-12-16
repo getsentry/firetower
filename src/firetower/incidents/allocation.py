@@ -118,7 +118,12 @@ def _create_and_adopt_placeholder(
         )
         statsd.increment(f"{METRIC_PREFIX}.unavailable")
         raise LinearUnavailable
-    return minted, issue["id"], issue["url"]
+    issue_id, issue_url = issue.get("id"), issue.get("url")
+    if not isinstance(issue_id, str) or not isinstance(issue_url, str):
+        logger.error("Linear placeholder issue response is missing id or url")
+        statsd.increment(f"{METRIC_PREFIX}.unavailable")
+        raise LinearUnavailable
+    return minted, issue_id, issue_url
 
 
 def allocate_incident_identity() -> AllocatedIdentity:

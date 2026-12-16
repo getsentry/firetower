@@ -16,11 +16,14 @@ import sys
 from pathlib import Path
 from typing import Any, TypedDict
 
+import django_stubs_ext
 from corsheaders.defaults import default_headers
 from datadog import initialize
 from datadog.dogstatsd.base import statsd
 
 from firetower.config import ConfigFile, DummyConfigFile
+
+django_stubs_ext.monkeypatch()
 
 
 def env_is_dev() -> bool:
@@ -350,7 +353,7 @@ SENTRY_ANNOTATIONS: SentryAnnotationsSettings | None = (
     else None
 )
 
-NOTION: dict | None = (
+NOTION: dict[str, Any] | None = (
     {
         "INTEGRATION_TOKEN": config.notion.integration_token,
         "DATABASE_ID": config.notion.database_id,
@@ -361,7 +364,7 @@ NOTION: dict | None = (
     if config.notion
     else None
 )
-GENAI: dict | None = (
+GENAI: dict[str, Any] | None = (
     {
         "API_KEY": config.genai.api_key,
         "MODEL": config.genai.model,
@@ -388,7 +391,7 @@ PAGERDUTY = (
 )
 
 # Linear Integration Configuration
-LINEAR: dict | None = (
+LINEAR: dict[str, Any] | None = (
     {
         "CLIENT_ID": config.linear.client_id,
         "CLIENT_SECRET": config.linear.client_secret,

@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.request import Request
 
@@ -10,12 +11,12 @@ class IAPAuthentication(BaseAuthentication):
     This class bridges the gap by returning the user that our middleware already set.
     """
 
-    def authenticate(self, request: Request) -> tuple | None:
+    def authenticate(self, request: Request) -> tuple[User, None] | None:
         # Get the user from the underlying Django request (set by IAPAuthenticationMiddleware)
         django_request = request._request
         user = getattr(django_request, "user", None)
 
-        if user and user.is_authenticated:
+        if isinstance(user, User) and user.is_authenticated:
             return (user, None)
 
         return None

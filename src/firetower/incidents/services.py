@@ -1,6 +1,7 @@
 import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -152,13 +153,13 @@ class ActionItemsSyncStats:
 def _get_action_item_slo_days(priority: int) -> int | None:
     linear = settings.LINEAR or {}
     if priority in (1, 2):
-        return linear.get("ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY", 14)
+        return int(linear.get("ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY", 14))
     if priority == 3:
-        return linear.get("ACTION_ITEM_SLO_DAYS_MEDIUM_PRIORITY", 30)
+        return int(linear.get("ACTION_ITEM_SLO_DAYS_MEDIUM_PRIORITY", 30))
     return None
 
 
-def _set_action_item_sla(linear_service: LinearService, issue: dict) -> None:
+def _set_action_item_sla(linear_service: LinearService, issue: dict[str, Any]) -> None:
     if issue["status"] not in (ActionItemStatus.TODO, ActionItemStatus.IN_PROGRESS):
         return
     if issue.get("sla_breaches_at") is not None:
@@ -187,7 +188,7 @@ def _set_action_item_sla(linear_service: LinearService, issue: dict) -> None:
 
 
 def _set_action_item_labels(
-    linear_service: LinearService, issues: list[dict]
+    linear_service: LinearService, issues: list[dict[str, Any]]
 ) -> list[str]:
     label_id = (settings.LINEAR or {}).get("ACTION_ITEM_LABEL_ID")
     if not issues or not label_id:
@@ -210,7 +211,7 @@ def _set_action_item_labels(
 
 
 def _resolve_assignees(
-    issues: dict[str, dict],
+    issues: dict[str, dict[str, Any]],
 ) -> dict[str, User | None]:
     email_to_linear_id: dict[str, str | None] = {}
     for issue in issues.values():
@@ -339,7 +340,7 @@ def sync_action_items_from_linear(
 
 def reconcile_action_items(
     incident: Incident,
-    children: list[dict],
+    children: list[dict[str, Any]],
     linear_service: LinearService,
     *,
     skip_if_changed: bool = False,
@@ -382,7 +383,7 @@ def reconcile_action_items(
 
 def _store_action_items(
     incident: Incident,
-    all_issues: dict[str, dict],
+    all_issues: dict[str, dict[str, Any]],
     assignee_map: dict[str, User | None],
 ) -> ActionItemsSyncStats:
     existing = {ai.linear_issue_id: ai for ai in incident.action_items.all()}

@@ -5,6 +5,7 @@ from typing import Any
 
 from firetower.incidents.hooks import build_channel_topic
 from firetower.integrations.services.slack import SlackService, escape_slack_text
+from firetower.json_values import optional_str
 from firetower.slack_app.handlers.utils import get_incident_from_channel
 
 logger = logging.getLogger(__name__)
@@ -31,15 +32,15 @@ def _get_bot_user_id(client: Any) -> str | None:
     global _bot_user_id  # noqa: PLW0603
     if _bot_user_id is None:
         try:
-            _bot_user_id = client.auth_test()["user_id"]
+            _bot_user_id = optional_str(client.auth_test()["user_id"])
         except Exception:
             logger.exception("auth_test failed while resolving bot user id")
             return None
     return _bot_user_id
 
 
-def _event_id(event: dict) -> str | None:
-    return event.get("event_ts") or event.get("ts")
+def _event_id(event: dict[str, Any]) -> str | None:
+    return optional_str(event.get("event_ts")) or optional_str(event.get("ts"))
 
 
 def _seen_recently(event_id: str) -> bool:
@@ -70,7 +71,7 @@ def _build_reset_message(attempted: str) -> str:
     return "\n\n".join(lines)
 
 
-def handle_channel_topic_change(event: dict, client: Any) -> None:
+def handle_channel_topic_change(event: dict[str, Any], client: Any) -> None:
     """Reset manual incident-channel topic edits and nudge the editor.
 
     Slack emits a ``channel_topic`` message event whenever a channel's topic

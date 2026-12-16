@@ -20,7 +20,7 @@ POSTMORTEM_DONE_CALLBACK_ID = "postmortem_done_incident_modal"
 RESOLVABLE_STATUSES = (IncidentStatus.ACTIVE, IncidentStatus.MITIGATED)
 
 
-def _build_resolved_modal(incident: Incident, channel_id: str) -> dict:
+def _build_resolved_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
     completing_postmortem = incident.status == IncidentStatus.POSTMORTEM
     view = build_incident_lifecycle_modal(
         incident=incident,
@@ -40,7 +40,9 @@ def _build_resolved_modal(incident: Incident, channel_id: str) -> dict:
     return view
 
 
-def handle_resolved_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_resolved_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)
@@ -65,7 +67,9 @@ def handle_resolved_command(ack: Any, body: dict, command: dict, respond: Any) -
     )
 
 
-def handle_resolved_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
+def handle_resolved_submission(
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
+) -> None:
     # Parse without resolving tags so validation touches no DB before ack().
     form = parse_incident_form_values(view, resolve_tags=False)
     channel_id = view.get("private_metadata", "")

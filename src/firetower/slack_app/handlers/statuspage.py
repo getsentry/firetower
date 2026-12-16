@@ -326,7 +326,7 @@ def _build_statuspage_modal(
 
 
 def handle_statuspage_command(
-    ack: Any, body: dict, command: dict, respond: Any
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
 ) -> None:
     ack()
     channel_id = body.get("channel_id", "")
@@ -367,7 +367,10 @@ def handle_statuspage_command(
                 ],
             },
         )
-        view_id = loading_view["view"]["id"]
+        loading = loading_view["view"]
+        if not isinstance(loading, dict):
+            raise TypeError("views.open returned no view")
+        view_id = loading["id"]
     except Exception:
         logger.exception("Failed to open loading modal")
         respond("Failed to open modal.")
@@ -424,7 +427,7 @@ def handle_statuspage_command(
     )
 
 
-def _extract_submission_data(view: dict) -> dict[str, Any]:
+def _extract_submission_data(view: dict[str, Any]) -> dict[str, Any]:
     values = view.get("state", {}).get("values", {})
     raw_metadata = view.get("private_metadata", "")
     try:
@@ -693,7 +696,9 @@ def _process_statuspage_submission(
     return True
 
 
-def handle_statuspage_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
+def handle_statuspage_submission(
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
+) -> None:
     values = view.get("state", {}).get("values", {})
     errors: dict[str, str] = {}
     if "title_block" in values:
@@ -739,11 +744,13 @@ def handle_statuspage_submission(ack: Any, body: dict, view: dict, client: Any) 
     _process_statuspage_submission(data, client, user_id=user_id)
 
 
-def handle_component_impact_select(ack: Any, body: dict) -> None:
+def handle_component_impact_select(ack: Any, body: dict[str, Any]) -> None:
     ack()
 
 
-def handle_statuspage_reset_and_resolve(ack: Any, body: dict, client: Any) -> None:
+def handle_statuspage_reset_and_resolve(
+    ack: Any, body: dict[str, Any], client: Any
+) -> None:
     ack()
     user_id = body.get("user", {}).get("id", "")
     view = body.get("view", {})
@@ -773,7 +780,9 @@ def handle_statuspage_reset_and_resolve(ack: Any, body: dict, client: Any) -> No
     )
 
 
-def handle_statuspage_resolve_anyway(ack: Any, body: dict, client: Any) -> None:
+def handle_statuspage_resolve_anyway(
+    ack: Any, body: dict[str, Any], client: Any
+) -> None:
     ack()
     user_id = body.get("user", {}).get("id", "")
     view = body.get("view", {})
