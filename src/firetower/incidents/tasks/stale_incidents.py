@@ -4,12 +4,15 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from firetower.incidents.hooks import get_slack_user_id
 from firetower.incidents.models import (
     ExternalLinkType,
     Incident,
+    IncidentSeverity,
     IncidentStatus,
     TimelineEventType,
 )
@@ -21,6 +24,9 @@ logger = logging.getLogger(__name__)
 STALE_STATUS_BUSINESS_DAYS = 1
 QUIET_CHANNEL_BUSINESS_DAYS = 1
 NUDGE_EVERY_BUSINESS_DAYS = 3
+POSTMORTEM_FIRST_REMINDER_DAYS = 5
+POSTMORTEM_DEADLINE_DAYS = 10
+POSTMORTEM_SEVERITIES = (IncidentSeverity.P0, IncidentSeverity.P1)
 
 HUMAN_MESSAGE_SUBTYPES = {None, "thread_broadcast", "file_share"}
 
@@ -104,14 +110,15 @@ def _last_human_activity(
     return latest
 
 
-def _last_status_change(incident: Incident) -> datetime:
-    occurred_at = (
-        incident.timeline_events.filter(event_type=TimelineEventType.STATUS_CHANGED)
-        .order_by("-occurred_at")
-        .values_list("occurred_at", flat=True)
-        .first()
+def _last_status_change(
+    incident: Incident, *, to_status: IncidentStatus | None = None
+) -> datetime | None:
+    events = incident.timeline_events.filter(
+        event_type=TimelineEventType.STATUS_CHANGED
     )
-    return occurred_at or incident.created_at
+    if to_status is not None:
+        events = events.filter(payload__new=to_status)
+    return events.order_by("-occurred_at").values_list("occurred_at", flat=True).first()
 
 
 def _nudge_timezone(
@@ -161,18 +168,110 @@ def _build_message(
     )
 
 
+def _incident_channel_id(slack: SlackService, incident: Incident) -> str | None:
+    slack_link = incident.external_links.filter(type=ExternalLinkType.SLACK).first()
+    return slack.parse_channel_id_from_url(slack_link.url) if slack_link else None
+
+
+def _postmortem_anchor(incident: Incident) -> tuple[datetime, str]:
+    mitigated_at = _last_status_change(incident, to_status=IncidentStatus.MITIGATED)
+    if mitigated_at is not None:
+        reopened_at = _last_status_change(incident, to_status=IncidentStatus.ACTIVE)
+        if reopened_at is None or mitigated_at >= reopened_at:
+            return mitigated_at, "this incident was marked Mitigated"
+    postmortem_at = _last_status_change(incident, to_status=IncidentStatus.POSTMORTEM)
+    if postmortem_at is not None:
+        return postmortem_at, "this incident entered Postmortem"
+    return incident.created_at, "this incident was created"
+
+
+@transaction.atomic
+def _send_postmortem_reminder(
+    slack: SlackService,
+    incident: Incident,
+    captain_slack_id: str | None,
+    local_now: datetime,
+) -> None:
+    """Lock the incident through the send so workers and status changes cannot race."""
+    current = (
+        Incident.objects.select_for_update(skip_locked=True)
+        .filter(
+            pk=incident.pk,
+            status=IncidentStatus.POSTMORTEM,
+            severity__in=POSTMORTEM_SEVERITIES,
+            is_private=False,
+            captain_id=incident.captain_id,
+        )
+        .first()
+    )
+    if current is None:
+        return
+
+    anchor, anchor_label = _postmortem_anchor(current)
+    sent = (
+        current.postmortem_reminder_days_sent
+        if current.postmortem_reminder_anchor == anchor
+        else 0
+    )
+    if sent >= POSTMORTEM_DEADLINE_DAYS:
+        return
+    days = count_business_days(anchor.astimezone(local_now.tzinfo), local_now)
+
+    if days >= POSTMORTEM_DEADLINE_DAYS:
+        milestone = POSTMORTEM_DEADLINE_DAYS
+        reminder = (
+            "Your postmortem meeting should have happened by now. "
+            "If it hasn't, please get it scheduled ASAP."
+        )
+    elif days >= POSTMORTEM_FIRST_REMINDER_DAYS:
+        milestone = POSTMORTEM_FIRST_REMINDER_DAYS
+        reminder = "Please run the postmortem by the end of the second week."
+    else:
+        return
+
+    if sent >= milestone:
+        return
+
+    channel_id = _incident_channel_id(slack, current)
+    if not channel_id:
+        return
+
+    captain_mention = f"<@{captain_slack_id}> " if captain_slack_id else ""
+    cmd = settings.SLACK.get("SLASH_COMMAND", "/inc")
+    message = (
+        f"{captain_mention}It's been {days} business days since {anchor_label}. "
+        f"{reminder}\n"
+        f"If the postmortem has already happened, run `{cmd} done`."
+    )
+    if slack.post_message(channel_id, message) is None:
+        logger.info(
+            "Failed to post postmortem reminder for %s", current.incident_number
+        )
+        return
+
+    Incident.objects.filter(pk=current.pk).update(
+        postmortem_reminder_anchor=anchor, postmortem_reminder_days_sent=milestone
+    )
+    logger.info(
+        "Posted %s-business-day postmortem reminder for %s",
+        milestone,
+        current.incident_number,
+    )
+
+
 @datadog_log
 def send_stale_incident_nudges() -> None:
-    """Nudge the captain of each Active or Mitigated incident that looks forgotten.
+    """Nudge captains about quiet incidents and upcoming or overdue postmortems.
 
-    An incident is forgotten when its status has not changed for
+    An Active or Mitigated incident is forgotten when its status has not changed for
     STALE_STATUS_BUSINESS_DAYS and nobody has posted in its channel for
     QUIET_CHANNEL_BUSINESS_DAYS. After the first nudge, the channel must stay
     quiet for NUDGE_EVERY_BUSINESS_DAYS, so an update restarts the full wait.
     Each incident gets at most one nudge every NUDGE_EVERY_BUSINESS_DAYS, and
     none while `nudges_snoozed_until` is in the future. Runs hourly. Nudges
     only go out on the captain's weekdays, and business days are counted in
-    their timezone.
+    their timezone. P0/P1 Postmortem reminders use the same weekdays but
+    do not depend on Slack activity.
     """
     if not settings.SLACK.get("STALE_INCIDENT_NUDGES_ENABLED"):
         return
@@ -180,7 +279,11 @@ def send_stale_incident_nudges() -> None:
     now = timezone.now()
     slack = SlackService()
     incidents = Incident.objects.filter(
-        status__in=[IncidentStatus.ACTIVE, IncidentStatus.MITIGATED],
+        Q(status__in=[IncidentStatus.ACTIVE, IncidentStatus.MITIGATED])
+        | Q(
+            status=IncidentStatus.POSTMORTEM,
+            severity__in=POSTMORTEM_SEVERITIES,
+        ),
         is_private=False,
     ).select_related("captain__userprofile")
 
@@ -191,6 +294,10 @@ def send_stale_incident_nudges() -> None:
         tz = _nudge_timezone(slack, incident, captain_slack_id)
         local_now = now.astimezone(tz)
         if local_now.weekday() >= 5:
+            continue
+
+        if incident.status == IncidentStatus.POSTMORTEM:
+            _send_postmortem_reminder(slack, incident, captain_slack_id, local_now)
             continue
 
         stale_cutoff = subtract_business_days(local_now, STALE_STATUS_BUSINESS_DAYS)
@@ -206,14 +313,13 @@ def send_stale_incident_nudges() -> None:
         if incident.nudges_snoozed_until and incident.nudges_snoozed_until > now:
             continue
 
-        status_since = _last_status_change(incident).astimezone(tz)
+        status_since = (
+            _last_status_change(incident) or incident.created_at
+        ).astimezone(tz)
         if status_since > stale_cutoff:
             continue
 
-        slack_link = incident.external_links.filter(type=ExternalLinkType.SLACK).first()
-        channel_id = (
-            slack.parse_channel_id_from_url(slack_link.url) if slack_link else None
-        )
+        channel_id = _incident_channel_id(slack, incident)
         if not channel_id:
             continue
 

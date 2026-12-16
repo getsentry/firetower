@@ -2,7 +2,7 @@ import logging
 from typing import Any
 
 from firetower.auth.services import get_or_create_user_from_slack_id
-from firetower.incidents.models import Incident, IncidentStatus
+from firetower.incidents.models import Incident, IncidentSeverity, IncidentStatus
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.slack_app.handlers.utils import (
     build_incident_lifecycle_modal,
@@ -15,15 +15,29 @@ from firetower.slack_app.handlers.utils import (
 
 logger = logging.getLogger(__name__)
 
+RESOLVED_CALLBACK_ID = "resolved_incident_modal"
+POSTMORTEM_DONE_CALLBACK_ID = "postmortem_done_incident_modal"
+RESOLVABLE_STATUSES = (IncidentStatus.ACTIVE, IncidentStatus.MITIGATED)
+
 
 def _build_resolved_modal(incident: Incident, channel_id: str) -> dict:
-    return build_incident_lifecycle_modal(
+    completing_postmortem = incident.status == IncidentStatus.POSTMORTEM
+    view = build_incident_lifecycle_modal(
         incident=incident,
         channel_id=channel_id,
         title_text=incident.incident_number,
-        callback_id="resolved_incident_modal",
-        intro_text="This incident has been contained! Please confirm the details below.",
+        callback_id=POSTMORTEM_DONE_CALLBACK_ID
+        if completing_postmortem
+        else RESOLVED_CALLBACK_ID,
+        intro_text=(
+            "After the postmortem has been run, update any details and mark the incident Done."
+            if completing_postmortem
+            else "This incident has been contained! Please confirm the details below."
+        ),
     )
+    if completing_postmortem:
+        view["submit"]["text"] = "Mark Done"
+    return view
 
 
 def handle_resolved_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
@@ -32,6 +46,10 @@ def handle_resolved_command(ack: Any, body: dict, command: dict, respond: Any) -
     incident = get_incident_from_channel(channel_id)
     if not incident:
         respond("Could not find an incident associated with this channel.")
+        return
+
+    if incident.status not in (*RESOLVABLE_STATUSES, IncidentStatus.POSTMORTEM):
+        respond(f"{incident.incident_number} is already {incident.status}.")
         return
 
     trigger_id = body.get("trigger_id")
@@ -65,12 +83,26 @@ def handle_resolved_submission(ack: Any, body: dict, view: dict, client: Any) ->
     # reported back to the submitter as an ephemeral message.
     try:
         incident = get_incident_from_channel(channel_id)
-        captain_user = (
-            get_or_create_user_from_slack_id(form["captain_slack_id"])
-            if incident
-            else None
+        if incident is None:
+            notify_submission_error(client, channel_id, user_id)
+            return
+
+        completing_postmortem = view.get("callback_id") == POSTMORTEM_DONE_CALLBACK_ID
+        expected_statuses = (
+            (IncidentStatus.POSTMORTEM,)
+            if completing_postmortem
+            else RESOLVABLE_STATUSES
         )
-        if incident is None or captain_user is None:
+        if incident.status not in expected_statuses:
+            client.chat_postEphemeral(
+                channel=channel_id,
+                user=user_id,
+                text=f"The incident is now {incident.status}. Run the command again to open the current form.",
+            )
+            return
+
+        captain_user = get_or_create_user_from_slack_id(form["captain_slack_id"])
+        if captain_user is None:
             notify_submission_error(client, channel_id, user_id)
             return
 
@@ -78,7 +110,10 @@ def handle_resolved_submission(ack: Any, body: dict, view: dict, client: Any) ->
         form = parse_incident_form_values(view)
 
         severity = form["severity"]
-        if severity in ("P0", "P1"):
+        if not completing_postmortem and severity in (
+            IncidentSeverity.P0,
+            IncidentSeverity.P1,
+        ):
             target_status = IncidentStatus.POSTMORTEM
         else:
             target_status = IncidentStatus.DONE
@@ -89,7 +124,7 @@ def handle_resolved_submission(ack: Any, body: dict, view: dict, client: Any) ->
             instance=incident,
             data=data,
             partial=True,
-            context={"acting_user": acting_user},
+            context={"acting_user": acting_user, "expected_status": incident.status},
         )
         if not serializer.is_valid():
             logger.error("Resolved update failed: %s", serializer.errors)

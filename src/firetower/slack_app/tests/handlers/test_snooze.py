@@ -80,7 +80,7 @@ class TestSnoozeCommand:
         "status",
         [IncidentStatus.POSTMORTEM, IncidentStatus.DONE, IncidentStatus.CANCELED],
     )
-    def test_rejects_closed_incident(self, incident, status):
+    def test_rejects_incidents_without_quiet_channel_reminders(self, incident, status):
         incident.status = status
         incident.save()
         respond = MagicMock()
@@ -94,7 +94,9 @@ class TestSnoozeCommand:
             )
 
         mock_app.return_value.client.views_open.assert_not_called()
-        assert "doesn't get status nudges" in respond.call_args[0][0]
+        assert (
+            "doesn't get quiet-channel reminders to snooze" in respond.call_args[0][0]
+        )
 
 
 @pytest.mark.django_db

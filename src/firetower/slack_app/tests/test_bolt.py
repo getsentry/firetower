@@ -74,27 +74,21 @@ class TestRouting:
             handle_command(ack=ack, body=body, command=command, respond=respond)
             mock_handler.assert_called_once()
 
+    @pytest.mark.parametrize("alias", ["resolved", "resolve", "fixed", "done"])
     @patch("firetower.slack_app.bolt.statsd")
-    def test_resolved_routes(self, mock_statsd, incident):
+    def test_resolution_aliases_route(self, mock_statsd, incident, alias):
         ack = MagicMock()
         respond = MagicMock()
-        body = {"text": "resolved", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
-        command = {"command": "/ft"}
+        body = {"text": alias, "channel_id": CHANNEL_ID, "trigger_id": "T123"}
+        command = {"command": "/inc"}
 
         with patch("firetower.slack_app.bolt.handle_resolved_command") as mock_handler:
             handle_command(ack=ack, body=body, command=command, respond=respond)
-            mock_handler.assert_called_once()
+            mock_handler.assert_called_once_with(ack, body, command, respond)
 
-    @patch("firetower.slack_app.bolt.statsd")
-    def test_fixed_alias_routes(self, mock_statsd, incident):
-        ack = MagicMock()
-        respond = MagicMock()
-        body = {"text": "fixed", "channel_id": CHANNEL_ID, "trigger_id": "T123"}
-        command = {"command": "/ft"}
-
-        with patch("firetower.slack_app.bolt.handle_resolved_command") as mock_handler:
-            handle_command(ack=ack, body=body, command=command, respond=respond)
-            mock_handler.assert_called_once()
+        mock_statsd.increment.assert_any_call(
+            "slack_app.commands.completed", tags=[f"subcommand:{alias}"]
+        )
 
     @patch("firetower.slack_app.bolt.statsd")
     def test_reopen_routes(self, mock_statsd, incident):

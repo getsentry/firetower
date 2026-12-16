@@ -75,7 +75,7 @@ def handle_snooze_command(ack: Any, body: dict, command: dict, respond: Any) -> 
     if incident.status not in SNOOZABLE_STATUSES:
         respond(
             f"{incident.incident_number} is {incident.status}, so it doesn't get "
-            "status nudges."
+            "quiet-channel reminders to snooze."
         )
         return
 
