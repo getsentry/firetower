@@ -1,4 +1,6 @@
-FROM python:3.12.16-alpine3.23 AS build_mcp
+ARG PYTHON_VERSION=3.13.18
+
+FROM python:${PYTHON_VERSION}-alpine3.23 AS build_mcp
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 WORKDIR /app
@@ -10,7 +12,7 @@ COPY src/ src/
 COPY sdk/ sdk/
 RUN uv sync --group mcp --no-dev --frozen --compile-bytecode --no-editable
 
-FROM python:3.12.16-alpine3.23
+FROM python:${PYTHON_VERSION}-alpine3.23
 
 ENV \
       PYTHONUNBUFFERED="True" \
