@@ -17,7 +17,7 @@ from firetower.slack_app.handlers.list_incidents import handle_list_command
 
 @pytest.mark.django_db
 class TestListCommand:
-    def test_no_incidents_responds_empty_message(self, db):
+    def test_no_incidents_responds_empty_message(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_ANY"}
         command = {"command": "/ft"}
@@ -29,7 +29,7 @@ class TestListCommand:
         assert "No active or mitigated incidents" in respond.call_args[0][0]
         assert respond.call_args[1]["response_type"] == "ephemeral"
 
-    def test_active_incidents_shown(self, db):
+    def test_active_incidents_shown(self, db: None):
         captain = User.objects.create_user(
             username="captain@example.com",
             email="captain@example.com",
@@ -66,7 +66,7 @@ class TestListCommand:
             f"<https://slack.com/archives/C_INC|#{inc.incident_number.lower()}>" in text
         )
 
-    def test_captain_shown_as_slack_mention(self, db):
+    def test_captain_shown_as_slack_mention(self, db: None):
         captain = User.objects.create_user(
             username="cap@example.com",
             email="cap@example.com",
@@ -97,7 +97,7 @@ class TestListCommand:
         assert "IC: <@U_CAP123>" in text
         assert "Jane Doe" not in text
 
-    def test_mitigated_incidents_shown(self, db):
+    def test_mitigated_incidents_shown(self, db: None):
         inc = Incident(
             title="Mitigated issue",
             severity=IncidentSeverity.P2,
@@ -118,7 +118,7 @@ class TestListCommand:
         assert "Mitigated issue" in text
         assert "unassigned" in text
 
-    def test_private_incidents_excluded(self, db):
+    def test_private_incidents_excluded(self, db: None):
         inc = Incident(
             title="Secret incident",
             severity=IncidentSeverity.P0,
@@ -136,7 +136,7 @@ class TestListCommand:
 
         assert "No active or mitigated incidents" in respond.call_args[0][0]
 
-    def test_done_and_cancelled_excluded(self, db):
+    def test_done_and_cancelled_excluded(self, db: None):
         for status in (
             IncidentStatus.DONE,
             IncidentStatus.CANCELED,
@@ -158,7 +158,7 @@ class TestListCommand:
 
         assert "No active or mitigated incidents" in respond.call_args[0][0]
 
-    def test_grouped_active_before_mitigated(self, db):
+    def test_grouped_active_before_mitigated(self, db: None):
         active = Incident(
             title="Active one",
             severity=IncidentSeverity.P2,
@@ -184,7 +184,7 @@ class TestListCommand:
         mitigated_pos = text.index("*Mitigated Incidents*")
         assert active_pos < mitigated_pos
 
-    def test_no_slack_link_omits_link(self, db):
+    def test_no_slack_link_omits_link(self, db: None):
         inc = Incident(
             title="No slack link",
             severity=IncidentSeverity.P3,
@@ -203,7 +203,7 @@ class TestListCommand:
         assert "No slack link" in text
         assert "Slack>" not in text
 
-    def test_newest_first_within_group(self, db):
+    def test_newest_first_within_group(self, db: None):
         older = Incident(
             title="Older incident",
             severity=IncidentSeverity.P2,
@@ -229,7 +229,7 @@ class TestListCommand:
         older_pos = text.index("Older incident")
         assert newer_pos < older_pos
 
-    def test_guest_user_rejected(self, db):
+    def test_guest_user_rejected(self, db: None):
         inc = Incident(
             title="Visible incident",
             severity=IncidentSeverity.P2,
@@ -253,7 +253,7 @@ class TestListCommand:
         assert "not available to guest users" in respond.call_args[0][0]
         assert respond.call_args[1]["response_type"] == "ephemeral"
 
-    def test_single_channel_guest_rejected(self, db):
+    def test_single_channel_guest_rejected(self, db: None):
         client = MagicMock()
         client.users_info.return_value = {
             "user": {"is_restricted": False, "is_ultra_restricted": True}
@@ -269,7 +269,7 @@ class TestListCommand:
         ack.assert_called_once()
         assert "not available to guest users" in respond.call_args[0][0]
 
-    def test_non_guest_allowed(self, db):
+    def test_non_guest_allowed(self, db: None):
         inc = Incident(
             title="Visible incident",
             severity=IncidentSeverity.P2,
@@ -292,7 +292,7 @@ class TestListCommand:
         text = respond.call_args[0][0]
         assert "Visible incident" in text
 
-    def test_slack_api_error_allows_through(self, db):
+    def test_slack_api_error_allows_through(self, db: None):
         inc = Incident(
             title="Visible incident",
             severity=IncidentSeverity.P2,
@@ -315,7 +315,7 @@ class TestListCommand:
         text = respond.call_args[0][0]
         assert "Visible incident" in text
 
-    def test_title_with_special_chars_is_escaped(self, db):
+    def test_title_with_special_chars_is_escaped(self, db: None):
         inc = Incident(
             title='<http://evil|click> & "fun"',
             severity=IncidentSeverity.P1,

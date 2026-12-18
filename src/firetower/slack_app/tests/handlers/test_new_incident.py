@@ -1,9 +1,11 @@
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import OperationalError
+from pytest_django import Settings
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.allocation import LinearUnavailable
@@ -22,15 +24,17 @@ from firetower.slack_app.handlers.utils import _resolve_tag_values
 
 @pytest.mark.django_db
 class TestNewSubcommandRouting:
-    def _make_body(self, text="", command="/ft"):
+    def _make_body(self, text: str = "", command: str = "/ft"):
         return {"text": text, "command": command}
 
-    def _make_command(self, command="/ft", text=""):
+    def _make_command(self, command: str = "/ft", text: str = ""):
         return {"command": command, "text": text}
 
     @patch("firetower.slack_app.bolt.get_bolt_app")
     @patch("firetower.slack_app.bolt.statsd")
-    def test_new_subcommand_routes_correctly(self, mock_statsd, mock_get_bolt_app):
+    def test_new_subcommand_routes_correctly(
+        self, mock_statsd: MagicMock, mock_get_bolt_app: MagicMock
+    ):
         ack = MagicMock()
         respond = MagicMock()
         body = self._make_body(text="new")
@@ -46,7 +50,7 @@ class TestNewSubcommandRouting:
 @pytest.mark.django_db
 class TestNewIncidentModal:
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_new_opens_modal(self, mock_get_bolt_app):
+    def test_new_opens_modal(self, mock_get_bolt_app: MagicMock):
         ack = MagicMock()
         body = {"trigger_id": "T12345"}
         command = {"text": "new"}
@@ -61,7 +65,7 @@ class TestNewIncidentModal:
         assert view["type"] == "modal"
 
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_new_modal_has_minimal_blocks(self, mock_get_bolt_app):
+    def test_new_modal_has_minimal_blocks(self, mock_get_bolt_app: MagicMock):
         """The /inc new modal should only require title + severity. Affected
         services is optional; other tag blocks are deferred to /inc mitigated
         and /inc resolved."""
@@ -86,7 +90,7 @@ class TestNewIncidentModal:
         }
 
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_modal_omits_incident_page_hint(self, mock_get_bolt_app):
+    def test_modal_omits_incident_page_hint(self, mock_get_bolt_app: MagicMock):
         ack = MagicMock()
         body = {"trigger_id": "T12345"}
         command = {"text": "new"}
@@ -100,23 +104,25 @@ class TestNewIncidentModal:
         assert "Missing a service or region" not in rendered
 
 
-def _get_options_block(modal: dict) -> dict:
+def _get_options_block(modal: dict[str, Any]) -> dict[str, Any]:
     return next(b for b in modal["blocks"] if b.get("block_id") == "options_block")
 
 
-def _option_values(modal: dict) -> set[str]:
+def _option_values(modal: dict[str, Any]) -> set[str]:
     block = _get_options_block(modal)
     return {o["value"] for o in block["element"]["options"]}
 
 
-def _initial_values(modal: dict) -> set[str]:
+def _initial_values(modal: dict[str, Any]) -> set[str]:
     block = _get_options_block(modal)
     return {o["value"] for o in block["element"].get("initial_options", [])}
 
 
 class TestBuildNewIncidentModal:
     @pytest.mark.parametrize("project_key,enabled", [("TESTINC", True), ("INC", False)])
-    def test_force_degraded_option_only_in_test(self, settings, project_key, enabled):
+    def test_force_degraded_option_only_in_test(
+        self, settings: Settings, project_key: str, enabled: bool
+    ):
         settings.PROJECT_KEY = project_key
         modal = _build_new_incident_modal(
             severity="P3", selected_options={"force_degraded"}
@@ -364,7 +370,7 @@ class TestNewIncidentSubmission:
 
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_creates_incident(self, mock_get_user, mock_hook):
+    def test_creates_incident(self, mock_get_user: MagicMock, mock_hook: MagicMock):
         mock_get_user.return_value = self.user
 
         ack = MagicMock()
@@ -398,7 +404,9 @@ class TestNewIncidentSubmission:
 
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_creates_incident_with_affected_services(self, mock_get_user, mock_hook):
+    def test_creates_incident_with_affected_services(
+        self, mock_get_user: MagicMock, mock_hook: MagicMock
+    ):
         mock_get_user.return_value = self.user
         Tag.objects.create(name="API", type=TagType.AFFECTED_SERVICE)
 
@@ -433,7 +441,9 @@ class TestNewIncidentSubmission:
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_posts_to_invoking_channel(self, mock_get_user, mock_hook, mock_slack_svc):
+    def test_posts_to_invoking_channel(
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, mock_slack_svc: MagicMock
+    ):
         mock_get_user.return_value = self.user
 
         ack = MagicMock()
@@ -466,7 +476,7 @@ class TestNewIncidentSubmission:
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
     def test_private_incident_skips_invoking_channel(
-        self, mock_get_user, mock_hook, mock_slack_svc
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, mock_slack_svc: MagicMock
     ):
         mock_get_user.return_value = self.user
 
@@ -498,7 +508,9 @@ class TestNewIncidentSubmission:
 
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_skip_paging_passed_to_hook(self, mock_get_user, mock_hook, settings):
+    def test_skip_paging_passed_to_hook(
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, settings: Settings
+    ):
         settings.HOOKS_ENABLED = True
         mock_get_user.return_value = self.user
 
@@ -533,7 +545,9 @@ class TestNewIncidentSubmission:
 
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_skip_paging_default_false(self, mock_get_user, mock_hook, settings):
+    def test_skip_paging_default_false(
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, settings: Settings
+    ):
         settings.HOOKS_ENABLED = True
         mock_get_user.return_value = self.user
 
@@ -564,7 +578,7 @@ class TestNewIncidentSubmission:
     @patch("firetower.incidents.serializers.on_incident_created")
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
     def test_create_status_channel_passed_to_hook(
-        self, mock_get_user, mock_hook, settings
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, settings: Settings
     ):
         settings.HOOKS_ENABLED = True
         mock_get_user.return_value = self.user
@@ -623,7 +637,7 @@ class TestNewIncidentSubmission:
         client.chat_postMessage.assert_not_called()
 
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
-    def test_unknown_user_sends_dm(self, mock_get_user):
+    def test_unknown_user_sends_dm(self, mock_get_user: MagicMock):
         mock_get_user.return_value = None
 
         ack = MagicMock()
@@ -650,7 +664,7 @@ class TestNewIncidentSubmission:
         assert "Could not identify" in msg
 
     @pytest.fixture(autouse=False)
-    def _enable_hooks(self, settings):
+    def _enable_hooks(self, settings: Settings):
         settings.HOOKS_ENABLED = True
 
     @pytest.mark.usefixtures("_enable_hooks")
@@ -661,7 +675,7 @@ class TestNewIncidentSubmission:
     )
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
     def test_save_failure_creates_fallback_channel(
-        self, mock_get_user, mock_hook, mock_fallback
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, mock_fallback: MagicMock
     ):
         mock_get_user.return_value = self.user
 
@@ -716,7 +730,7 @@ class TestNewIncidentSubmission:
         side_effect=OperationalError("db is down"),
     )
     def test_db_down_before_save_creates_fallback_channel(
-        self, mock_get_user, mock_fallback
+        self, mock_get_user: MagicMock, mock_fallback: MagicMock
     ):
         ack = MagicMock()
         client = MagicMock()
@@ -760,7 +774,7 @@ class TestNewIncidentSubmission:
         side_effect=LinearUnavailable,
     )
     def test_linear_unavailable_creates_fallback_channel(
-        self, mock_create_db, mock_fallback
+        self, mock_create_db: MagicMock, mock_fallback: MagicMock
     ):
         ack = MagicMock()
         client = MagicMock()
@@ -799,7 +813,12 @@ class TestNewIncidentSubmission:
         return_value=None,
     )
     def test_force_degraded_submission_only_in_test(
-        self, mock_create_db, mock_fallback, settings, project_key, enabled
+        self,
+        mock_create_db: MagicMock,
+        mock_fallback: MagicMock,
+        settings: Settings,
+        project_key: str,
+        enabled: bool,
     ):
         settings.PROJECT_KEY = project_key
         ack = MagicMock()
@@ -841,7 +860,7 @@ class TestNewIncidentSubmission:
     )
     @patch("firetower.slack_app.handlers.new_incident.get_or_create_user_from_slack_id")
     def test_non_db_save_failure_sends_dm_without_fallback(
-        self, mock_get_user, mock_hook, mock_fallback
+        self, mock_get_user: MagicMock, mock_hook: MagicMock, mock_fallback: MagicMock
     ):
         mock_get_user.return_value = self.user
 
@@ -994,7 +1013,10 @@ class TestFallbackChannel:
     )
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_schedules_backfill_for_existing_channel(
-        self, mock_slack, mock_decorate, mock_schedule_backfill
+        self,
+        mock_slack: MagicMock,
+        mock_decorate: MagicMock,
+        mock_schedule_backfill: MagicMock,
     ):
         mock_slack.create_channel.return_value = "C_FALLBACK"
         form = self._base_form_data()
@@ -1011,7 +1033,7 @@ class TestFallbackChannel:
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_scheduling_failure_prompts_manual_backfill(
-        self, mock_slack, mock_schedule_backfill
+        self, mock_slack: MagicMock, mock_schedule_backfill: MagicMock
     ):
         mock_slack.create_channel.return_value = "C_FALLBACK"
         mock_schedule_backfill.return_value = False
@@ -1023,7 +1045,7 @@ class TestFallbackChannel:
         )
         assert "/ft backfill" in client.chat_postMessage.call_args.kwargs["text"]
 
-    def _base_form_data(self):
+    def _base_form_data(self) -> dict[str, Any]:
         return {
             "title": "DB is on fire",
             "severity": "P1",
@@ -1034,7 +1056,7 @@ class TestFallbackChannel:
         }
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_creates_channel_with_uuid_name(self, mock_slack_svc):
+    def test_creates_channel_with_uuid_name(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1054,7 +1076,7 @@ class TestFallbackChannel:
         assert len(channel_name) == len(prefix) + 8  # prefix + 8 hex chars
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_posts_and_pins_metadata(self, mock_slack_svc):
+    def test_posts_and_pins_metadata(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1078,7 +1100,7 @@ class TestFallbackChannel:
         mock_slack_svc.pin_message.assert_called_once_with("C_FALLBACK", "1234.5678")
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_metadata_includes_affected_services(self, mock_slack_svc):
+    def test_metadata_includes_affected_services(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         client = MagicMock()
@@ -1092,7 +1114,7 @@ class TestFallbackChannel:
         assert "Affected Services: API, Payments" in metadata_text
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_posts_degraded_mode_warning(self, mock_slack_svc):
+    def test_posts_degraded_mode_warning(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1111,7 +1133,7 @@ class TestFallbackChannel:
         assert len(warning_calls) >= 1
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_posts_guide_message(self, mock_slack_svc, settings):
+    def test_posts_guide_message(self, mock_slack_svc: MagicMock, settings: Settings):
         settings.SLACK = {
             **settings.SLACK,
             "INCIDENT_GUIDE_MESSAGE": "Welcome to incident response!",
@@ -1135,7 +1157,7 @@ class TestFallbackChannel:
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_invites_captain_reporter_and_wildcard_auto_invite(
-        self, mock_slack_svc, settings
+        self, mock_slack_svc: MagicMock, settings: Settings
     ):
         settings.SLACK = {
             **settings.SLACK,
@@ -1156,7 +1178,7 @@ class TestFallbackChannel:
         )
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_dms_user_with_channel_link(self, mock_slack_svc):
+    def test_dms_user_with_channel_link(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1173,7 +1195,7 @@ class TestFallbackChannel:
         assert "<#C_FALLBACK>" in dm_text
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_channel_creation_failure_sends_manual_dm(self, mock_slack_svc):
+    def test_channel_creation_failure_sends_manual_dm(self, mock_slack_svc: MagicMock):
         mock_slack_svc.create_channel.return_value = None
         client = MagicMock()
 
@@ -1186,7 +1208,7 @@ class TestFallbackChannel:
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_private_incident_skips_feed_and_external_resources(
-        self, mock_slack_svc, settings
+        self, mock_slack_svc: MagicMock, settings: Settings
     ):
         settings.SLACK = {
             **settings.SLACK,
@@ -1214,7 +1236,9 @@ class TestFallbackChannel:
         assert len(feed_calls) == 0
 
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_non_private_posts_to_feed_channel(self, mock_slack_svc, settings):
+    def test_non_private_posts_to_feed_channel(
+        self, mock_slack_svc: MagicMock, settings: Settings
+    ):
         settings.SLACK = {
             **settings.SLACK,
             "INCIDENT_FEED_CHANNEL_ID": "C_FEED",
@@ -1238,7 +1262,9 @@ class TestFallbackChannel:
 
     @patch("firetower.slack_app.handlers.new_incident.page_for_channel")
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
-    def test_skip_paging_skips_page_for_channel(self, mock_slack_svc, mock_page):
+    def test_skip_paging_skips_page_for_channel(
+        self, mock_slack_svc: MagicMock, mock_page: MagicMock
+    ):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
         mock_slack_svc.pin_message.return_value = True
@@ -1260,7 +1286,11 @@ class TestFallbackChannel:
     @patch("firetower.slack_app.handlers.new_incident.decorate_incident_channel")
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_pings_triage_bot_after_channel_setup(
-        self, mock_slack_svc, mock_decorate, mock_page, mock_ping
+        self,
+        mock_slack_svc: MagicMock,
+        mock_decorate: MagicMock,
+        mock_page: MagicMock,
+        mock_ping: MagicMock,
     ):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"
@@ -1286,7 +1316,7 @@ class TestFallbackChannel:
     @patch("firetower.slack_app.handlers.new_incident.decorate_incident_channel")
     @patch("firetower.slack_app.handlers.new_incident._slack_service")
     def test_passes_alert_url_to_channel_setup_context(
-        self, mock_slack_svc, mock_decorate
+        self, mock_slack_svc: MagicMock, mock_decorate: MagicMock
     ):
         mock_slack_svc.create_channel.return_value = "C_FALLBACK"
         mock_slack_svc.post_message.return_value = "1234.5678"

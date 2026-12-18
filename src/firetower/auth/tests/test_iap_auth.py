@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from django.contrib.auth.models import AnonymousUser, User
@@ -9,7 +9,11 @@ from firetower.auth.middleware import (
     ConditionalCsrfViewMiddleware,
     IAPAuthenticationMiddleware,
 )
-from firetower.auth.models import ExternalProfile, ExternalProfileType
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    require_user_profile,
+)
 from firetower.auth.services import get_or_create_user_from_iap
 from firetower.auth.validators import IAPTokenValidator
 
@@ -40,7 +44,7 @@ class TestGetOrCreateUserFromIAP:
         )
 
         assert hasattr(user, "userprofile")
-        assert user.userprofile.avatar_url == ""
+        assert require_user_profile(user).avatar_url == ""
 
     def test_creates_user_without_slack_profile(self):
         """Test that user creation works even if not in Slack."""
@@ -50,7 +54,7 @@ class TestGetOrCreateUserFromIAP:
         )
 
         # Profile is created but empty since no Slack lookup
-        assert user.userprofile.avatar_url == ""
+        assert require_user_profile(user).avatar_url == ""
         assert user.first_name == ""
         assert user.last_name == ""
 
@@ -175,8 +179,10 @@ class TestGetOrCreateUserFromIAP:
             username="john@example.com",
             email="john@example.com",
         )
-        existing_user.userprofile.avatar_url = "https://example.com/avatar.jpg"
-        existing_user.userprofile.save()
+        require_user_profile(
+            existing_user
+        ).avatar_url = "https://example.com/avatar.jpg"
+        require_user_profile(existing_user).save()
 
         iap_user = get_or_create_user_from_iap(
             iap_user_id="accounts.google.com:67890",
@@ -184,7 +190,10 @@ class TestGetOrCreateUserFromIAP:
         )
 
         assert iap_user.id == existing_user.id
-        assert iap_user.userprofile.avatar_url == "https://example.com/avatar.jpg"
+        assert (
+            require_user_profile(iap_user).avatar_url
+            == "https://example.com/avatar.jpg"
+        )
 
 
 class TestIAPTokenValidator:
@@ -214,7 +223,7 @@ class TestIAPTokenValidator:
         assert user_info["user_id"] == "accounts.google.com:12345"
 
     @patch("firetower.auth.validators.id_token.verify_token")
-    def test_validate_token_success(self, mock_verify):
+    def test_validate_token_success(self, mock_verify: MagicMock):
         mock_verify.return_value = {
             "email": "test@example.com",
             "sub": "accounts.google.com:12345",
@@ -224,11 +233,12 @@ class TestIAPTokenValidator:
         validator = IAPTokenValidator()
         decoded = validator.validate_token("fake_token")
 
+        assert decoded is not None
         assert decoded["email"] == "test@example.com"
         mock_verify.assert_called_once()
 
     @patch("firetower.auth.validators.id_token.verify_token")
-    def test_validate_token_invalid_issuer(self, mock_verify):
+    def test_validate_token_invalid_issuer(self, mock_verify: MagicMock):
         mock_verify.return_value = {
             "email": "test@example.com",
             "sub": "accounts.google.com:12345",
@@ -241,7 +251,7 @@ class TestIAPTokenValidator:
             validator.validate_token("fake_token")
 
     @patch("firetower.auth.validators.id_token.verify_token")
-    def test_validate_token_verification_fails(self, mock_verify):
+    def test_validate_token_verification_fails(self, mock_verify: MagicMock):
         mock_verify.side_effect = google_auth_exceptions.GoogleAuthError(
             "Invalid signature"
         )
@@ -255,18 +265,22 @@ class TestIAPTokenValidator:
 @pytest.mark.django_db
 class TestIAPAuthenticationMiddleware:
     @pytest.fixture
-    def factory(self):
+    def factory(self) -> RequestFactory:
         return RequestFactory()
 
     @pytest.fixture
-    def get_response(self):
+    def get_response(self) -> Mock:
         return Mock()
 
     @patch("firetower.auth.middleware.settings.IAP_ENABLED", True)
     @patch.object(IAPTokenValidator, "validate_token")
     @patch.object(IAPTokenValidator, "extract_user_info")
     def test_authenticates_valid_iap_token(
-        self, mock_extract, mock_validate, factory, get_response
+        self,
+        mock_extract: MagicMock,
+        mock_validate: MagicMock,
+        factory: RequestFactory,
+        get_response: Mock,
     ):
         mock_validate.return_value = {"email": "test@example.com", "sub": "12345"}
         mock_extract.return_value = {
@@ -280,11 +294,14 @@ class TestIAPAuthenticationMiddleware:
 
         middleware(request)
 
+        assert isinstance(request.user, User)
         assert request.user.is_authenticated
         assert request.user.email == "test@example.com"
 
     @patch("firetower.auth.middleware.settings.IAP_ENABLED", True)
-    def test_sets_anonymous_user_when_token_missing(self, factory, get_response):
+    def test_sets_anonymous_user_when_token_missing(
+        self, factory: RequestFactory, get_response: Mock
+    ):
         middleware = IAPAuthenticationMiddleware(get_response)
         request = factory.get("/")
 
@@ -295,7 +312,7 @@ class TestIAPAuthenticationMiddleware:
     @patch("firetower.auth.middleware.settings.IAP_ENABLED", True)
     @patch.object(IAPTokenValidator, "validate_token")
     def test_sets_anonymous_user_when_token_invalid(
-        self, mock_validate, factory, get_response
+        self, mock_validate: MagicMock, factory: RequestFactory, get_response: Mock
     ):
         mock_validate.side_effect = ValueError("Invalid token")
 
@@ -308,19 +325,24 @@ class TestIAPAuthenticationMiddleware:
         assert isinstance(request.user, AnonymousUser)
 
     @patch("firetower.auth.middleware.settings.IAP_ENABLED", False)
-    def test_dev_mode_creates_dev_user(self, factory, get_response):
+    def test_dev_mode_creates_dev_user(
+        self, factory: RequestFactory, get_response: Mock
+    ):
         middleware = IAPAuthenticationMiddleware(get_response)
         request = factory.get("/")
 
         middleware(request)
 
+        assert isinstance(request.user, User)
         assert request.user.is_authenticated
         assert request.user.username == "dev_user"
         assert request.user.is_superuser
         assert request.user.is_staff
 
     @patch("firetower.auth.middleware.settings.IAP_ENABLED", False)
-    def test_dev_mode_reuses_existing_dev_user(self, factory, get_response):
+    def test_dev_mode_reuses_existing_dev_user(
+        self, factory: RequestFactory, get_response: Mock
+    ):
         User.objects.create(
             username="dev_user",
             email="dev@example.com",
@@ -340,14 +362,16 @@ class TestConditionalCsrfViewMiddleware:
     """Test CSRF exemption for IAP-authenticated requests."""
 
     @pytest.fixture
-    def factory(self):
+    def factory(self) -> RequestFactory:
         return RequestFactory()
 
     @pytest.fixture
-    def get_response(self):
+    def get_response(self) -> Mock:
         return Mock()
 
-    def test_skips_csrf_for_iap_authenticated_request(self, factory, get_response):
+    def test_skips_csrf_for_iap_authenticated_request(
+        self, factory: RequestFactory, get_response: Mock
+    ):
         """Requests with IAP header should skip CSRF validation."""
         middleware = ConditionalCsrfViewMiddleware(get_response)
         request = factory.post("/api/incidents/")
@@ -355,7 +379,9 @@ class TestConditionalCsrfViewMiddleware:
 
         assert middleware._is_iap_authenticated(request) is True
 
-    def test_enforces_csrf_for_request_without_iap_header(self, factory, get_response):
+    def test_enforces_csrf_for_request_without_iap_header(
+        self, factory: RequestFactory, get_response: Mock
+    ):
         """Requests without IAP header should require CSRF."""
         middleware = ConditionalCsrfViewMiddleware(get_response)
         request = factory.post("/api/incidents/")

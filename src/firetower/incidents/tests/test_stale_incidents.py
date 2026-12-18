@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event
+from typing import Any
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,11 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection
 
-from firetower.auth.models import ExternalProfile, ExternalProfileType
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    require_user_profile,
+)
 from firetower.incidents.models import (
     ExternalLink,
     ExternalLinkType,
@@ -87,8 +92,8 @@ class TestSendStaleIncidentNudges:
         ExternalProfile.objects.create(
             user=captain, type=ExternalProfileType.SLACK, external_id="UCAPTAIN"
         )
-        captain.userprofile.timezone = tz
-        captain.userprofile.save()
+        require_user_profile(captain).timezone = tz
+        require_user_profile(captain).save()
         return captain
 
     def _make_incident(
@@ -97,7 +102,7 @@ class TestSendStaleIncidentNudges:
         created_at: datetime = NOW - timedelta(days=7),
         status_changed_at: datetime | None = None,
         severity: str = IncidentSeverity.P3,
-        **kwargs,
+        **kwargs: User | datetime | bool,
     ) -> Incident:
         incident = Incident.objects.create(
             title="Test Incident",
@@ -118,7 +123,7 @@ class TestSendStaleIncidentNudges:
             )
         return incident
 
-    def test_nudges_captain_of_quiet_stale_incident(self, slack):
+    def test_nudges_captain_of_quiet_stale_incident(self, slack: MagicMock):
         captain = self._make_captain()
         incident = self._make_incident(
             status=IncidentStatus.MITIGATED,
@@ -166,7 +171,7 @@ class TestSendStaleIncidentNudges:
         incident.refresh_from_db()
         assert incident.last_nudge_at == NOW
 
-    def test_active_incident_suggests_mitigated_or_resolved(self, slack):
+    def test_active_incident_suggests_mitigated_or_resolved(self, slack: MagicMock):
         self._make_incident()
 
         self._run()
@@ -175,7 +180,7 @@ class TestSendStaleIncidentNudges:
         assert "`/inc mitigated` or `/inc resolved`" in message
         assert not message.startswith("<@")
 
-    def test_skips_when_human_posted_recently(self, slack):
+    def test_skips_when_human_posted_recently(self, slack: MagicMock):
         self._make_incident()
         slack.get_channel_history.return_value = [
             {"type": "message", "user": "UHUMAN", "ts": _ts(NOW - timedelta(hours=12))}
@@ -185,7 +190,7 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_not_called()
 
-    def test_skips_when_human_replied_in_thread_recently(self, slack):
+    def test_skips_when_human_replied_in_thread_recently(self, slack: MagicMock):
         self._make_incident()
         parent_ts = _ts(NOW - timedelta(days=6))
         slack.get_channel_history.return_value = [
@@ -208,7 +213,7 @@ class TestSendStaleIncidentNudges:
         )
         slack.post_message.assert_not_called()
 
-    def test_thread_with_only_bot_replies_counts_as_quiet(self, slack):
+    def test_thread_with_only_bot_replies_counts_as_quiet(self, slack: MagicMock):
         self._make_incident()
         slack.get_channel_history.return_value = [
             {
@@ -224,7 +229,7 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_called_once()
 
-    def test_skips_when_thread_read_fails(self, slack):
+    def test_skips_when_thread_read_fails(self, slack: MagicMock):
         self._make_incident()
         slack.get_channel_history.return_value = [
             {
@@ -241,7 +246,7 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_not_called()
 
-    def test_shows_status_date_in_captain_timezone(self, slack):
+    def test_shows_status_date_in_captain_timezone(self, slack: MagicMock):
         self._make_incident(
             status=IncidentStatus.MITIGATED,
             status_changed_at=datetime(2026, 11, 13, 1, 0, tzinfo=UTC),
@@ -252,21 +257,21 @@ class TestSendStaleIncidentNudges:
 
         assert "since Thursday November 12" in slack.post_message.call_args.args[1]
 
-    def test_skips_recent_status_change(self, slack):
+    def test_skips_recent_status_change(self, slack: MagicMock):
         self._make_incident(status_changed_at=NOW - timedelta(hours=12))
 
         self._run()
 
         slack.post_message.assert_not_called()
 
-    def test_skips_new_incident(self, slack):
+    def test_skips_new_incident(self, slack: MagicMock):
         self._make_incident(created_at=NOW - timedelta(hours=12))
 
         self._run()
 
         slack.post_message.assert_not_called()
 
-    def test_waits_three_business_days_between_nudges(self, slack):
+    def test_waits_three_business_days_between_nudges(self, slack: MagicMock):
         incident = self._make_incident(created_at=NOW - timedelta(days=14))
         Incident.objects.filter(pk=incident.pk).update(
             last_nudge_at=NOW - timedelta(days=2)
@@ -278,7 +283,7 @@ class TestSendStaleIncidentNudges:
         self._run(now=NOW + timedelta(days=1))
         slack.post_message.assert_called_once()
 
-    def test_update_after_nudge_restarts_full_wait(self, slack):
+    def test_update_after_nudge_restarts_full_wait(self, slack: MagicMock):
         incident = self._make_incident(created_at=NOW - timedelta(days=14))
         Incident.objects.filter(pk=incident.pk).update(
             last_nudge_at=datetime(2026, 11, 13, 14, 0, tzinfo=UTC)
@@ -298,7 +303,7 @@ class TestSendStaleIncidentNudges:
         self._run(now=datetime(2026, 11, 20, 14, 0, tzinfo=UTC))
         slack.post_message.assert_called_once()
 
-    def test_skips_snoozed_incident_until_snooze_ends(self, slack):
+    def test_skips_snoozed_incident_until_snooze_ends(self, slack: MagicMock):
         incident = self._make_incident()
         Incident.objects.filter(pk=incident.pk).update(
             nudges_snoozed_until=NOW + timedelta(days=1)
@@ -312,7 +317,7 @@ class TestSendStaleIncidentNudges:
 
     @pytest.mark.parametrize("severity", [IncidentSeverity.P0, IncidentSeverity.P1])
     def test_sends_each_postmortem_reminder_once_from_latest_mitigated_event(
-        self, slack, severity
+        self, slack: MagicMock, severity: IncidentSeverity
     ):
         captain = self._make_captain()
         first_reminder = NOW + timedelta(days=7)
@@ -377,7 +382,7 @@ class TestSendStaleIncidentNudges:
         assert incident.postmortem_reminder_days_sent == 10
         assert incident.last_nudge_at == first_reminder - timedelta(hours=1)
 
-    def test_postmortem_reminder_falls_back_to_postmortem_event(self, slack):
+    def test_postmortem_reminder_falls_back_to_postmortem_event(self, slack: MagicMock):
         self._make_incident(
             status=IncidentStatus.POSTMORTEM,
             severity=IncidentSeverity.P1,
@@ -395,7 +400,9 @@ class TestSendStaleIncidentNudges:
             in slack.post_message.call_args.args[1]
         )
 
-    def test_postmortem_reminder_without_status_events_uses_creation_time(self, slack):
+    def test_postmortem_reminder_without_status_events_uses_creation_time(
+        self, slack: MagicMock
+    ):
         self._make_incident(
             status=IncidentStatus.POSTMORTEM, severity=IncidentSeverity.P1
         )
@@ -406,7 +413,7 @@ class TestSendStaleIncidentNudges:
         assert "since this incident was created" in slack.post_message.call_args.args[1]
 
     def test_postmortem_overdue_sends_only_latest_reminder_and_retries_failure(
-        self, slack
+        self, slack: MagicMock
     ):
         incident = self._make_incident(
             status=IncidentStatus.POSTMORTEM,
@@ -436,7 +443,9 @@ class TestSendStaleIncidentNudges:
         assert incident.postmortem_reminder_days_sent == 10
 
     @pytest.mark.parametrize("mitigate_again", [True, False])
-    def test_reopened_postmortem_starts_new_reminder_cycle(self, slack, mitigate_again):
+    def test_reopened_postmortem_starts_new_reminder_cycle(
+        self, slack: MagicMock, mitigate_again: bool
+    ):
         postmortem_at = NOW - timedelta(days=13)
         incident = self._make_incident(
             status=IncidentStatus.POSTMORTEM,
@@ -501,7 +510,9 @@ class TestSendStaleIncidentNudges:
             {"is_private": True},
         ],
     )
-    def test_postmortem_send_rechecks_eligibility_from_database(self, slack, changes):
+    def test_postmortem_send_rechecks_eligibility_from_database(
+        self, slack: MagicMock, changes: dict[str, Any]
+    ):
         incident = self._make_incident(
             status=IncidentStatus.POSTMORTEM, severity=IncidentSeverity.P1
         )
@@ -512,7 +523,7 @@ class TestSendStaleIncidentNudges:
         slack.post_message.assert_not_called()
 
     @pytest.mark.django_db(transaction=True)
-    def test_overlapping_postmortem_sends_post_once(self, slack):
+    def test_overlapping_postmortem_sends_post_once(self, slack: MagicMock):
         if not connection.features.has_select_for_update_skip_locked:
             pytest.skip("Requires SELECT FOR UPDATE SKIP LOCKED")
 
@@ -551,7 +562,9 @@ class TestSendStaleIncidentNudges:
     @pytest.mark.parametrize(
         "severity", [IncidentSeverity.P2, IncidentSeverity.P3, IncidentSeverity.P4]
     )
-    def test_skips_postmortem_reminders_for_lower_severity(self, slack, severity):
+    def test_skips_postmortem_reminders_for_lower_severity(
+        self, slack: MagicMock, severity: IncidentSeverity
+    ):
         self._make_incident(
             status=IncidentStatus.POSTMORTEM,
             severity=severity,
@@ -563,7 +576,7 @@ class TestSendStaleIncidentNudges:
         slack.post_message.assert_not_called()
 
     @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
-    def test_skips_closed_incidents(self, slack, status):
+    def test_skips_closed_incidents(self, slack: MagicMock, status: IncidentStatus):
         self._make_incident(
             status=status,
             severity=IncidentSeverity.P1,
@@ -577,7 +590,7 @@ class TestSendStaleIncidentNudges:
     @pytest.mark.parametrize(
         "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
     )
-    def test_skips_private_incident(self, slack, status):
+    def test_skips_private_incident(self, slack: MagicMock, status: IncidentStatus):
         self._make_incident(
             status=status,
             severity=IncidentSeverity.P1,
@@ -589,7 +602,7 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_not_called()
 
-    def test_says_one_business_day_in_singular(self, slack):
+    def test_says_one_business_day_in_singular(self, slack: MagicMock):
         self._make_incident()
         slack.get_channel_history.return_value = [
             {
@@ -618,7 +631,13 @@ class TestSendStaleIncidentNudges:
         ],
     )
     def test_only_nudges_during_captain_business_hours(
-        self, slack, status, day, hour, minute, nudged
+        self,
+        slack: MagicMock,
+        status: IncidentStatus,
+        day: int,
+        hour: int,
+        minute: int,
+        nudged: bool,
     ):
         tz = "America/New_York"
         incident = self._make_incident(
@@ -639,7 +658,7 @@ class TestSendStaleIncidentNudges:
             assert incident.last_nudge_at is None
             assert incident.postmortem_reminder_days_sent == 0
 
-    def test_fetches_and_stores_missing_captain_timezone(self, slack):
+    def test_fetches_and_stores_missing_captain_timezone(self, slack: MagicMock):
         captain = self._make_captain(tz="")
         self._make_incident(captain=captain)
         slack.get_user_info.return_value = {"timezone": "America/New_York"}
@@ -647,18 +666,20 @@ class TestSendStaleIncidentNudges:
         self._run()
 
         slack.get_user_info.assert_called_once_with("UCAPTAIN")
-        captain.userprofile.refresh_from_db()
-        assert captain.userprofile.timezone == "America/New_York"
+        require_user_profile(captain).refresh_from_db()
+        assert require_user_profile(captain).timezone == "America/New_York"
         slack.post_message.assert_called_once()
 
     @pytest.mark.parametrize(
         "user_info", [None, {"timezone": ""}, {"timezone": "Not/AZone"}]
     )
-    def test_uses_utc_when_captain_timezone_is_unknown(self, slack, user_info):
+    def test_uses_utc_when_captain_timezone_is_unknown(
+        self, slack: MagicMock, user_info: dict[str, str] | None
+    ):
         captain = self._make_captain(tz="")
         if user_info and user_info["timezone"]:
-            captain.userprofile.timezone = user_info["timezone"]
-            captain.userprofile.save()
+            require_user_profile(captain).timezone = user_info["timezone"]
+            require_user_profile(captain).save()
         self._make_incident(captain=captain)
         slack.get_user_info.return_value = user_info
 
@@ -668,7 +689,7 @@ class TestSendStaleIncidentNudges:
         self._run(now=datetime(2026, 11, 20, 9, 0, tzinfo=UTC))
         slack.post_message.assert_called_once()
 
-    def test_skips_weekends(self, slack):
+    def test_skips_weekends(self, slack: MagicMock):
         self._make_incident()
 
         self._run(now=datetime(2026, 11, 21, 14, 0, tzinfo=UTC))
@@ -678,7 +699,7 @@ class TestSendStaleIncidentNudges:
     @pytest.mark.parametrize(
         "status", [IncidentStatus.ACTIVE, IncidentStatus.POSTMORTEM]
     )
-    def test_disabled_by_default(self, slack, status):
+    def test_disabled_by_default(self, slack: MagicMock, status: IncidentStatus):
         self._make_incident(
             status=status,
             severity=IncidentSeverity.P1,
@@ -691,7 +712,7 @@ class TestSendStaleIncidentNudges:
         slack.get_channel_history.assert_not_called()
         slack.post_message.assert_not_called()
 
-    def test_skips_when_channel_history_is_unavailable(self, slack):
+    def test_skips_when_channel_history_is_unavailable(self, slack: MagicMock):
         self._make_incident()
         slack.get_channel_history.return_value = []
 
@@ -699,7 +720,7 @@ class TestSendStaleIncidentNudges:
 
         slack.post_message.assert_not_called()
 
-    def test_failed_post_does_not_record_nudge(self, slack):
+    def test_failed_post_does_not_record_nudge(self, slack: MagicMock):
         incident = self._make_incident()
         slack.post_message.return_value = None
 

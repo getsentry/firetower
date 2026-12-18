@@ -2,6 +2,7 @@ import calendar
 from collections import defaultdict
 from datetime import datetime
 from datetime import tzinfo as TzInfo
+from typing import Any, TypedDict
 
 from .models import Incident, Tag, format_downtime_minutes
 
@@ -10,8 +11,14 @@ _HISTORY_QUARTERS = 8
 _HISTORY_YEARS = 3
 
 
-def get_month_periods(now: datetime) -> list[dict]:
-    periods = []
+class ReportPeriod(TypedDict):
+    label: str
+    start: datetime
+    end: datetime
+
+
+def get_month_periods(now: datetime) -> list[ReportPeriod]:
+    periods: list[ReportPeriod] = []
     year, month = now.year, now.month
     for _ in range(_HISTORY_MONTHS):
         last_day = calendar.monthrange(year, month)[1]
@@ -56,7 +63,7 @@ def _prev_fiscal_quarter(fy_year: int, quarter: int) -> tuple[int, int]:
 
 
 def _get_fiscal_quarter_bounds(
-    fy_year: int, quarter: int, tzinfo: TzInfo
+    fy_year: int, quarter: int, tzinfo: TzInfo | None
 ) -> tuple[datetime, datetime, str]:
     if quarter == 1:
         start = datetime(fy_year, 2, 1, tzinfo=tzinfo)
@@ -77,11 +84,11 @@ def _get_fiscal_quarter_bounds(
     return start, end, label
 
 
-def get_quarter_periods(now: datetime) -> list[dict]:
-    periods = []
+def get_quarter_periods(now: datetime) -> list[ReportPeriod]:
+    periods: list[ReportPeriod] = []
     fy_year, quarter = _current_fiscal_quarter(now)
     for _ in range(_HISTORY_QUARTERS):
-        start, end, label = _get_fiscal_quarter_bounds(fy_year, quarter, now.tzinfo)  # type: ignore[arg-type]
+        start, end, label = _get_fiscal_quarter_bounds(fy_year, quarter, now.tzinfo)
         periods.append({"label": label, "start": start, "end": end})
         fy_year, quarter = _prev_fiscal_quarter(fy_year, quarter)
     return periods
@@ -91,8 +98,8 @@ def _current_fiscal_year(now: datetime) -> int:
     return now.year if now.month >= 2 else now.year - 1
 
 
-def get_year_periods(now: datetime) -> list[dict]:
-    periods = []
+def get_year_periods(now: datetime) -> list[ReportPeriod]:
+    periods: list[ReportPeriod] = []
     fy_year = _current_fiscal_year(now)
     for _ in range(_HISTORY_YEARS):
         start = datetime(fy_year, 2, 1, tzinfo=now.tzinfo)
@@ -120,7 +127,7 @@ def compute_regions(
     now: datetime,
     incidents_by_tag: dict[int, list[Incident]],
     tag_group_by_id: dict[int, int] | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     effective_end = min(period_end, now)
     total_period_seconds = (effective_end - period_start).total_seconds()
     if total_period_seconds <= 0:

@@ -3,7 +3,11 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth.models import User
 
-from firetower.auth.models import ExternalProfile, ExternalProfileType
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    require_user_profile,
+)
 from firetower.auth.services import (
     get_or_create_user_from_email,
     get_or_create_user_from_slack_id,
@@ -47,8 +51,8 @@ class TestSyncUserProfileFromSlack:
             username="test@example.com",
             email="test@example.com",
         )
-        user.userprofile.timezone = "America/Los_Angeles"
-        user.userprofile.save()
+        require_user_profile(user).timezone = "America/Los_Angeles"
+        require_user_profile(user).save()
 
         with patch(
             "firetower.auth.services._slack_service.get_user_profile_by_email"
@@ -60,8 +64,8 @@ class TestSyncUserProfileFromSlack:
 
             assert sync_user_profile_from_slack(user) is True
 
-        user.userprofile.refresh_from_db()
-        assert user.userprofile.timezone == "Europe/Vienna"
+        require_user_profile(user).refresh_from_db()
+        assert require_user_profile(user).timezone == "Europe/Vienna"
 
     def test_sync_updates_existing_external_profile(self):
         user = User.objects.create_user(
@@ -188,12 +192,15 @@ class TestGetOrCreateUserFromSlackId:
             user = get_or_create_user_from_slack_id("U67890")
 
             assert user is not None
-            assert user.userprofile.timezone == "America/New_York"
+            assert require_user_profile(user).timezone == "America/New_York"
             assert user.username == "jane@example.com"
             assert user.email == "jane@example.com"
             assert user.first_name == "Jane"
             assert user.last_name == "Smith"
-            assert user.userprofile.avatar_url == "https://example.com/avatar.jpg"
+            assert (
+                require_user_profile(user).avatar_url
+                == "https://example.com/avatar.jpg"
+            )
 
             external_profile = ExternalProfile.objects.get(
                 user=user, type=ExternalProfileType.SLACK
@@ -221,6 +228,7 @@ class TestGetOrCreateUserFromSlackId:
 
             user = get_or_create_user_from_slack_id("U67890")
 
+            assert user is not None
             assert user.id == existing_user.id
             assert User.objects.count() == 1
 
@@ -280,7 +288,7 @@ class TestGetOrCreateUserFromSlackId:
             user = get_or_create_user_from_slack_id("U_NO_AVATAR")
 
             assert user is not None
-            assert user.userprofile.avatar_url == ""
+            assert require_user_profile(user).avatar_url == ""
 
     def test_skips_invalid_avatar_url(self):
         mock_user_info = {
@@ -298,7 +306,7 @@ class TestGetOrCreateUserFromSlackId:
             user = get_or_create_user_from_slack_id("U_BAD_AVATAR")
 
             assert user is not None
-            assert user.userprofile.avatar_url == ""
+            assert require_user_profile(user).avatar_url == ""
 
     def test_creates_inactive_user_for_deactivated_slack_user(self):
         mock_user_info = {
@@ -396,7 +404,10 @@ class TestGetOrCreateUserFromEmail:
             assert user.email == "jane@example.com"
             assert user.first_name == "Jane"
             assert user.last_name == "Smith"
-            assert user.userprofile.avatar_url == "https://example.com/avatar.jpg"
+            assert (
+                require_user_profile(user).avatar_url
+                == "https://example.com/avatar.jpg"
+            )
 
             external_profile = ExternalProfile.objects.get(
                 user=user, type=ExternalProfileType.SLACK
@@ -459,4 +470,4 @@ class TestGetOrCreateUserFromEmail:
             user = get_or_create_user_from_email("test@example.com")
 
             assert user is not None
-            assert user.userprofile.avatar_url == ""
+            assert require_user_profile(user).avatar_url == ""

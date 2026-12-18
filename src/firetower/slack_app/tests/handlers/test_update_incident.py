@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth.models import User
+from pytest_django import Settings
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import (
@@ -23,7 +24,7 @@ CHANNEL_ID = "C_TEST_CHANNEL"
 
 
 @pytest.fixture
-def user(db):
+def user(db: None) -> User:
     u = User.objects.create_user(
         username="test@example.com",
         email="test@example.com",
@@ -39,7 +40,7 @@ def user(db):
 
 
 @pytest.fixture
-def incident(user):
+def incident(user: User) -> Incident:
     inc = Incident(
         title="Test Incident",
         severity=IncidentSeverity.P2,
@@ -61,7 +62,7 @@ def incident(user):
 @pytest.mark.django_db
 class TestUpdateCommand:
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_opens_modal(self, mock_get_bolt_app, incident):
+    def test_opens_modal(self, mock_get_bolt_app: MagicMock, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID, "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -76,7 +77,7 @@ class TestUpdateCommand:
         assert view["private_metadata"] == CHANNEL_ID
         assert incident.incident_number in view["title"]["text"]
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN", "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -88,7 +89,7 @@ class TestUpdateCommand:
         respond.assert_called_once()
         assert "Could not find" in respond.call_args[0][0]
 
-    def test_missing_trigger_id(self, incident):
+    def test_missing_trigger_id(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID}
         command = {"command": "/ft"}
@@ -103,33 +104,33 @@ class TestUpdateCommand:
 
 @pytest.mark.django_db
 class TestUpdateIncidentModal:
-    def test_prefills_title(self, incident):
+    def test_prefills_title(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         title_block = next(b for b in modal["blocks"] if b["block_id"] == "title_block")
         assert title_block["element"]["initial_value"] == "Test Incident"
 
-    def test_prefills_severity(self, incident):
+    def test_prefills_severity(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         sev_block = next(
             b for b in modal["blocks"] if b["block_id"] == "severity_block"
         )
         assert sev_block["element"]["initial_option"]["value"] == "P2"
 
-    def test_prefills_description(self, incident):
+    def test_prefills_description(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         desc_block = next(
             b for b in modal["blocks"] if b["block_id"] == "description_block"
         )
         assert desc_block["element"]["initial_value"] == "Original description"
 
-    def test_prefills_impact_summary(self, incident):
+    def test_prefills_impact_summary(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         block = next(
             b for b in modal["blocks"] if b["block_id"] == "impact_summary_block"
         )
         assert block["element"]["initial_value"] == "Original impact"
 
-    def test_prefills_private_checkbox(self, incident):
+    def test_prefills_private_checkbox(self, incident: Incident):
         incident.is_private = True
         incident.save()
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
@@ -137,12 +138,12 @@ class TestUpdateIncidentModal:
         assert "initial_options" in block["element"]
         assert block["element"]["initial_options"][0]["value"] == "private"
 
-    def test_private_unchecked_by_default(self, incident):
+    def test_private_unchecked_by_default(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         block = next(b for b in modal["blocks"] if b["block_id"] == "private_block")
         assert "initial_options" not in block["element"]
 
-    def test_prefills_tags(self, incident):
+    def test_prefills_tags(self, incident: Incident):
         tag = Tag.objects.create(name="api-server", type=TagType.AFFECTED_SERVICE)
         incident.affected_service_tags.add(tag)
 
@@ -153,19 +154,23 @@ class TestUpdateIncidentModal:
         assert "initial_options" in block["element"]
         assert block["element"]["initial_options"][0]["value"] == "api-server"
 
-    def test_empty_tags_no_initial_options(self, incident):
+    def test_empty_tags_no_initial_options(self, incident: Incident):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         block = next(
             b for b in modal["blocks"] if b["block_id"] == "affected_service_block"
         )
         assert "initial_options" not in block["element"]
 
-    def test_status_channel_checkbox_shown_without_status_channel(self, incident):
+    def test_status_channel_checkbox_shown_without_status_channel(
+        self, incident: Incident
+    ):
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
         block_ids = {b["block_id"] for b in modal["blocks"]}
         assert "status_channel_block" in block_ids
 
-    def test_status_channel_checkbox_hidden_with_status_channel(self, incident):
+    def test_status_channel_checkbox_hidden_with_status_channel(
+        self, incident: Incident
+    ):
         ExternalLink.objects.create(
             incident=incident,
             type=ExternalLinkType.SLACK_STATUS,
@@ -175,7 +180,9 @@ class TestUpdateIncidentModal:
         block_ids = {b["block_id"] for b in modal["blocks"]}
         assert "status_channel_block" not in block_ids
 
-    def test_status_channel_checkbox_shown_for_private_incident(self, incident):
+    def test_status_channel_checkbox_shown_for_private_incident(
+        self, incident: Incident
+    ):
         incident.is_private = True
         incident.save()
         modal = _build_update_incident_modal(incident, CHANNEL_ID)
@@ -186,7 +193,7 @@ class TestUpdateIncidentModal:
 @pytest.mark.django_db
 class TestUpdateIncidentSubmission:
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_updates_incident(self, mock_hook, incident):
+    def test_updates_incident(self, mock_hook: MagicMock, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -228,7 +235,9 @@ class TestUpdateIncidentSubmission:
         assert "updated" in client.chat_postMessage.call_args[1]["text"]
 
     @patch("firetower.incidents.serializers.on_status_channel_requested")
-    def test_create_status_channel_requests_hook(self, mock_hook, incident, settings):
+    def test_create_status_channel_requests_hook(
+        self, mock_hook: MagicMock, incident: Incident, settings: Settings
+    ):
         settings.HOOKS_ENABLED = True
         ack = MagicMock()
         client = MagicMock()
@@ -258,7 +267,7 @@ class TestUpdateIncidentSubmission:
 
     @patch("firetower.incidents.serializers.on_status_channel_requested")
     def test_status_channel_not_requested_when_unchecked(
-        self, mock_hook, incident, settings
+        self, mock_hook: MagicMock, incident: Incident, settings: Settings
     ):
         settings.HOOKS_ENABLED = True
         ack = MagicMock()
@@ -278,7 +287,7 @@ class TestUpdateIncidentSubmission:
 
         mock_hook.assert_not_called()
 
-    def test_empty_title_returns_modal_error(self, incident):
+    def test_empty_title_returns_modal_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -311,7 +320,7 @@ class TestUpdateIncidentSubmission:
         assert call_kwargs["response_action"] == "errors"
         client.chat_postMessage.assert_not_called()
 
-    def test_missing_incident_does_not_crash(self, db):
+    def test_missing_incident_does_not_crash(self, db: None):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}

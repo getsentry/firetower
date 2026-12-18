@@ -1,6 +1,8 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
+from firetower.auth.models import get_user_profile
+
 
 class UserSerializer(serializers.ModelSerializer):
     """
@@ -14,8 +16,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["email", "name", "avatar_url"]
-        read_only_fields: list[str] = []
+        fields = ("email", "name", "avatar_url")
+        read_only_fields: tuple[str, ...] = ()
 
     def get_name(self, obj: User) -> str:
         """Get user's full name or email as fallback"""
@@ -23,12 +25,10 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_avatar_url(self, obj: User) -> str | None:
         """Get avatar URL from userprofile if it exists"""
-        try:
-            return obj.userprofile.avatar_url or None
-        except AttributeError:
-            return None
+        profile = get_user_profile(obj)
+        return (profile.avatar_url or None) if profile is not None else None
 
 
 class UserListSerializer(UserSerializer):
     class Meta(UserSerializer.Meta):
-        fields = ["email", "name", "avatar_url"]
+        fields = ("email", "name", "avatar_url")

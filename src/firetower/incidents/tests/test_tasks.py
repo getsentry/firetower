@@ -32,7 +32,7 @@ from firetower.incidents.tasks import (
 
 class TestDatadogLogTaskName:
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_replaces_invalid_chars_with_underscore(self, mock_statsd):
+    def test_replaces_invalid_chars_with_underscore(self, mock_statsd: MagicMock):
         def f_with_bad_chars() -> None:
             pass
 
@@ -44,7 +44,9 @@ class TestDatadogLogTaskName:
         mock_statsd.increment.assert_any_call("django_q.task.run", 1, expected_tags)
 
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_preserves_alphanumerics_dash_underscore_dot_slash(self, mock_statsd):
+    def test_preserves_alphanumerics_dash_underscore_dot_slash(
+        self, mock_statsd: MagicMock
+    ):
         def f() -> None:
             pass
 
@@ -56,7 +58,9 @@ class TestDatadogLogTaskName:
         mock_statsd.increment.assert_any_call("django_q.task.run", 1, expected_tags)
 
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_replaces_consecutive_invalid_chars_individually(self, mock_statsd):
+    def test_replaces_consecutive_invalid_chars_individually(
+        self, mock_statsd: MagicMock
+    ):
         def f() -> None:
             pass
 
@@ -70,7 +74,9 @@ class TestDatadogLogTaskName:
 
 class TestDatadogLogStatsdIncrements:
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_increments_run_and_success_on_normal_completion(self, mock_statsd):
+    def test_increments_run_and_success_on_normal_completion(
+        self, mock_statsd: MagicMock
+    ):
         def f() -> None:
             pass
 
@@ -85,7 +91,9 @@ class TestDatadogLogStatsdIncrements:
         ]
 
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_increments_run_and_error_when_function_raises(self, mock_statsd):
+    def test_increments_run_and_error_when_function_raises(
+        self, mock_statsd: MagicMock
+    ):
         def f() -> None:
             raise ValueError("boom")
 
@@ -101,7 +109,9 @@ class TestDatadogLogStatsdIncrements:
         ]
 
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_does_not_increment_success_when_function_raises(self, mock_statsd):
+    def test_does_not_increment_success_when_function_raises(
+        self, mock_statsd: MagicMock
+    ):
         def f() -> None:
             raise RuntimeError("nope")
 
@@ -118,7 +128,7 @@ class TestDatadogLogStatsdIncrements:
         assert success_calls == []
 
     @patch("firetower.incidents.tasks.decorators.statsd")
-    def test_re_raises_exception_from_wrapped_function(self, mock_statsd):
+    def test_re_raises_exception_from_wrapped_function(self, mock_statsd: MagicMock):
         def f() -> None:
             raise ValueError("should propagate")
 
@@ -178,7 +188,7 @@ class TestSendStatuspageReminder:
         with patch.object(settings, "STATUSPAGE", statuspage_settings):
             yield
 
-    def _make_incident(self, **kwargs):
+    def _make_incident(self, **kwargs: IncidentSeverity | IncidentStatus | bool | User):
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.ACTIVE,
@@ -188,7 +198,10 @@ class TestSendStatuspageReminder:
         return Incident.objects.create(**defaults)
 
     def _make_link(
-        self, incident, link_type, url="https://sentry.slack.com/archives/C12345"
+        self,
+        incident: Incident,
+        link_type: ExternalLinkType,
+        url: str = "https://sentry.slack.com/archives/C12345",
     ):
         return ExternalLink.objects.create(
             incident=incident,
@@ -508,7 +521,7 @@ class TestSendStatuspageFollowupReminder:
         with patch.object(settings, "STATUSPAGE", statuspage_settings):
             yield
 
-    def _make_incident(self, **kwargs):
+    def _make_incident(self, **kwargs: IncidentSeverity | IncidentStatus | bool | User):
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.ACTIVE,
@@ -518,7 +531,10 @@ class TestSendStatuspageFollowupReminder:
         return Incident.objects.create(**defaults)
 
     def _make_link(
-        self, incident, link_type, url="https://sentry.slack.com/archives/C12345"
+        self,
+        incident: Incident,
+        link_type: ExternalLinkType,
+        url: str = "https://sentry.slack.com/archives/C12345",
     ):
         return ExternalLink.objects.create(
             incident=incident,
@@ -883,7 +899,11 @@ class TestSendActionItemReminder:
             )
         return user
 
-    def _make_incident(self, days_old: int = 45, **kwargs) -> Incident:
+    def _make_incident(
+        self,
+        days_old: int = 45,
+        **kwargs: IncidentSeverity | IncidentStatus | str | User,
+    ) -> Incident:
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.DONE,
@@ -896,7 +916,11 @@ class TestSendActionItemReminder:
         incident.refresh_from_db()
         return incident
 
-    def _make_action_item(self, incident: Incident, **kwargs) -> ActionItem:
+    def _make_action_item(
+        self,
+        incident: Incident,
+        **kwargs: str | int | datetime | ActionItemStatus | User,
+    ) -> ActionItem:
         title = kwargs.pop("title", "Stale work")
         defaults = {
             "linear_issue_id": f"issue-{title}",
@@ -911,7 +935,7 @@ class TestSendActionItemReminder:
         return ActionItem.objects.create(incident=incident, **defaults)
 
     def test_sends_slo_nags_before_team_reminders(
-        self, mock_linear, mock_team_reminders
+        self, mock_linear: MagicMock, mock_team_reminders: MagicMock
     ):
         incident = self._make_incident()
         self._make_action_item(incident)
@@ -923,39 +947,41 @@ class TestSendActionItemReminder:
 
         assert [c[0] for c in calls.mock_calls] == ["slo_comment", "team_reminders"]
 
-    def test_processes_incident_in_age_window(self, mock_sync):
+    def test_processes_incident_in_age_window(self, mock_sync: MagicMock):
         incident = self._make_incident(days_old=45)
         send_action_item_reminder()
         synced_ids = {c.args[0].id for c in mock_sync.call_args_list}
         assert synced_ids == {incident.id}
 
-    def test_syncs_recent_incident_for_early_sla(self, mock_sync):
+    def test_syncs_recent_incident_for_early_sla(self, mock_sync: MagicMock):
         incident = self._make_incident(days_old=5)
         send_action_item_reminder()
         mock_sync.assert_called_once_with(incident)
 
-    def test_skips_incident_older_than_max_age(self, mock_sync):
+    def test_skips_incident_older_than_max_age(self, mock_sync: MagicMock):
         self._make_incident(days_old=120)
         send_action_item_reminder()
         mock_sync.assert_not_called()
 
-    def test_skips_low_severity_incident(self, mock_sync):
+    def test_skips_low_severity_incident(self, mock_sync: MagicMock):
         self._make_incident(severity=IncidentSeverity.P2)
         send_action_item_reminder()
         mock_sync.assert_not_called()
 
-    def test_skips_canceled_incident(self, mock_sync):
+    def test_skips_canceled_incident(self, mock_sync: MagicMock):
         self._make_incident(status=IncidentStatus.CANCELED)
         send_action_item_reminder()
         mock_sync.assert_not_called()
 
-    def test_continues_when_sync_fails_for_one_incident(self, mock_sync, mock_linear):
+    def test_continues_when_sync_fails_for_one_incident(
+        self, mock_sync: MagicMock, mock_linear: MagicMock
+    ):
         failing = self._make_incident(days_old=30)
         succeeding = self._make_incident(days_old=60)
         self._make_action_item(failing, title="should-not-nag")
         succeeding_item = self._make_action_item(succeeding, title="should-nag")
 
-        def fake_sync(incident):
+        def fake_sync(incident: Incident):
             if incident.id == failing.id:
                 raise RuntimeError("linear is down")
 
@@ -967,7 +993,7 @@ class TestSendActionItemReminder:
             succeeding_item.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_posts_high_priority_comment_for_p0(self, mock_linear):
+    def test_posts_high_priority_comment_for_p0(self, mock_linear: MagicMock):
         incident = self._make_incident()
         action_item = self._make_action_item(incident, priority=1)
 
@@ -979,7 +1005,7 @@ class TestSendActionItemReminder:
         action_item.refresh_from_db()
         assert action_item.last_nag is not None
 
-    def test_posts_high_priority_comment_for_p1(self, mock_linear):
+    def test_posts_high_priority_comment_for_p1(self, mock_linear: MagicMock):
         incident = self._make_incident()
         action_item = self._make_action_item(incident, priority=2)
 
@@ -989,7 +1015,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_posts_medium_priority_comment_for_p2(self, mock_linear):
+    def test_posts_medium_priority_comment_for_p2(self, mock_linear: MagicMock):
         incident = self._make_incident(days_old=30)
         action_item = self._make_action_item(incident, priority=3)
 
@@ -999,7 +1025,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, self.CONFIGURED_MEDIUM_PRIORITY_COMMENT
         )
 
-    def test_nags_high_priority_at_seven_days(self, mock_linear):
+    def test_nags_high_priority_at_seven_days(self, mock_linear: MagicMock):
         incident = self._make_incident(days_old=8)
         action_item = self._make_action_item(incident, priority=1)
 
@@ -1009,7 +1035,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_uses_action_item_age_instead_of_incident_age(self, mock_linear):
+    def test_uses_action_item_age_instead_of_incident_age(self, mock_linear: MagicMock):
         incident = self._make_incident(days_old=45)
         self._make_action_item(
             incident,
@@ -1021,7 +1047,7 @@ class TestSendActionItemReminder:
 
         mock_linear.create_comment.assert_not_called()
 
-    def test_skips_medium_priority_under_twenty_one_days(self, mock_linear):
+    def test_skips_medium_priority_under_twenty_one_days(self, mock_linear: MagicMock):
         incident = self._make_incident(days_old=10)
         self._make_action_item(incident, priority=3)
 
@@ -1029,7 +1055,7 @@ class TestSendActionItemReminder:
 
         mock_linear.create_comment.assert_not_called()
 
-    def test_runs_when_only_high_priority_comment_set(self, mock_linear):
+    def test_runs_when_only_high_priority_comment_set(self, mock_linear: MagicMock):
         linear_only_high = {
             "ACTION_ITEM_NAG_COMMENT_HIGH_PRIORITY": self.CONFIGURED_HIGH_PRIORITY_COMMENT,
             "ACTION_ITEM_NAG_COMMENT_MEDIUM_PRIORITY": "",
@@ -1045,7 +1071,7 @@ class TestSendActionItemReminder:
             urgent.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_reminder_does_not_reset_sla(self, mock_linear):
+    def test_reminder_does_not_reset_sla(self, mock_linear: MagicMock):
         incident = self._make_incident()
         action_item = self._make_action_item(incident)
 
@@ -1056,7 +1082,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_does_not_stamp_when_comment_returns_failure(self, mock_linear):
+    def test_does_not_stamp_when_comment_returns_failure(self, mock_linear: MagicMock):
         incident = self._make_incident()
         action_item = self._make_action_item(incident)
         mock_linear.create_comment.return_value = False
@@ -1066,7 +1092,7 @@ class TestSendActionItemReminder:
         action_item.refresh_from_db()
         assert action_item.last_nag is None
 
-    def test_does_not_stamp_when_create_comment_raises(self, mock_linear):
+    def test_does_not_stamp_when_create_comment_raises(self, mock_linear: MagicMock):
         incident = self._make_incident()
         action_item = self._make_action_item(incident)
         mock_linear.create_comment.side_effect = RuntimeError("linear is down")
@@ -1076,7 +1102,7 @@ class TestSendActionItemReminder:
         action_item.refresh_from_db()
         assert action_item.last_nag is None
 
-    def test_skips_job_when_no_comment_configured(self, mock_sync):
+    def test_skips_job_when_no_comment_configured(self, mock_sync: MagicMock):
         incident = self._make_incident()
         self._make_action_item(incident)
 
@@ -1094,7 +1120,9 @@ class TestSendActionItemReminder:
     @pytest.mark.parametrize(
         "status", [ActionItemStatus.DONE, ActionItemStatus.CANCELED]
     )
-    def test_skips_completed_action_item(self, mock_linear, status):
+    def test_skips_completed_action_item(
+        self, mock_linear: MagicMock, status: ActionItemStatus
+    ):
         incident = self._make_incident()
         self._make_action_item(incident, status=status)
 
@@ -1103,7 +1131,9 @@ class TestSendActionItemReminder:
         mock_linear.create_comment.assert_not_called()
 
     @pytest.mark.parametrize("priority", [0, 4])
-    def test_skips_unranked_or_low_priority_action_item(self, mock_linear, priority):
+    def test_skips_unranked_or_low_priority_action_item(
+        self, mock_linear: MagicMock, priority: int
+    ):
         incident = self._make_incident()
         self._make_action_item(incident, priority=priority)
 
@@ -1111,7 +1141,7 @@ class TestSendActionItemReminder:
 
         mock_linear.create_comment.assert_not_called()
 
-    def test_skips_recently_nagged_action_item(self, mock_linear):
+    def test_skips_recently_nagged_action_item(self, mock_linear: MagicMock):
         incident = self._make_incident()
         recent = timezone.now() - timedelta(days=2)
         self._make_action_item(incident, last_nag=recent)
@@ -1120,7 +1150,7 @@ class TestSendActionItemReminder:
 
         mock_linear.create_comment.assert_not_called()
 
-    def test_processes_action_item_nagged_long_ago(self, mock_linear):
+    def test_processes_action_item_nagged_long_ago(self, mock_linear: MagicMock):
         incident = self._make_incident()
         stale = timezone.now() - timedelta(days=14)
         action_item = self._make_action_item(incident, last_nag=stale)
@@ -1131,7 +1161,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, self.CONFIGURED_HIGH_PRIORITY_COMMENT
         )
 
-    def test_renders_template_variables(self, mock_linear):
+    def test_renders_template_variables(self, mock_linear: MagicMock):
         template = (
             "SLO={{ slo_days }} action_age={{ action_item_age_days }} "
             "incident_age={{ incident_age_days }} "
@@ -1155,7 +1185,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, expected
         )
 
-    def test_renders_medium_tier_variables(self, mock_linear):
+    def test_renders_medium_tier_variables(self, mock_linear: MagicMock):
         template = "SLO={{ slo_days }} past={{ days_past_due }}"
         with patch.dict(
             settings.LINEAR, {"ACTION_ITEM_NAG_COMMENT_MEDIUM_PRIORITY": template}
@@ -1169,7 +1199,7 @@ class TestSendActionItemReminder:
             action_item.linear_issue_id, "SLO=30 past=5"
         )
 
-    def test_skips_when_template_has_syntax_error(self, mock_linear):
+    def test_skips_when_template_has_syntax_error(self, mock_linear: MagicMock):
         with patch.dict(
             settings.LINEAR,
             {"ACTION_ITEM_NAG_COMMENT_HIGH_PRIORITY": "{{ unterminated "},
@@ -1183,7 +1213,9 @@ class TestSendActionItemReminder:
         action_item.refresh_from_db()
         assert action_item.last_nag is None
 
-    def test_dms_assignee_when_action_item_owned(self, mock_linear, mock_slack):
+    def test_dms_assignee_when_action_item_owned(
+        self, mock_linear: MagicMock, mock_slack: MagicMock
+    ):
         assignee = self._make_user("alice", slack_id="U_ALICE")
         captain = self._make_user("bob", slack_id="U_BOB")
         incident = self._make_incident(captain=captain)
@@ -1197,7 +1229,9 @@ class TestSendActionItemReminder:
         )
         mock_slack.post_message.assert_called_once_with("U_ALICE", expected)
 
-    def test_dms_captain_when_action_item_unowned(self, mock_linear, mock_slack):
+    def test_dms_captain_when_action_item_unowned(
+        self, mock_linear: MagicMock, mock_slack: MagicMock
+    ):
         captain = self._make_user("bob", slack_id="U_BOB")
         incident = self._make_incident(captain=captain)
         action_item = self._make_action_item(incident)
@@ -1210,7 +1244,9 @@ class TestSendActionItemReminder:
         )
         mock_slack.post_message.assert_called_once_with("U_BOB", expected)
 
-    def test_no_dm_when_no_assignee_and_no_captain(self, mock_linear, mock_slack):
+    def test_no_dm_when_no_assignee_and_no_captain(
+        self, mock_linear: MagicMock, mock_slack: MagicMock
+    ):
         incident = self._make_incident()
         self._make_action_item(incident)
 
@@ -1218,7 +1254,9 @@ class TestSendActionItemReminder:
 
         mock_slack.post_message.assert_not_called()
 
-    def test_no_dm_when_recipient_has_no_slack_profile(self, mock_linear, mock_slack):
+    def test_no_dm_when_recipient_has_no_slack_profile(
+        self, mock_linear: MagicMock, mock_slack: MagicMock
+    ):
         assignee = self._make_user("alice")
         incident = self._make_incident()
         self._make_action_item(incident, assignee=assignee)
@@ -1227,7 +1265,9 @@ class TestSendActionItemReminder:
 
         mock_slack.post_message.assert_not_called()
 
-    def test_slack_failure_does_not_block_last_nag(self, mock_linear, mock_slack):
+    def test_slack_failure_does_not_block_last_nag(
+        self, mock_linear: MagicMock, mock_slack: MagicMock
+    ):
         assignee = self._make_user("alice", slack_id="U_ALICE")
         incident = self._make_incident()
         action_item = self._make_action_item(incident, assignee=assignee)

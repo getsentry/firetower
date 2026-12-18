@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Event
 from time import monotonic
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import InterfaceError, OperationalError, connection
 from django.utils import timezone
+from pytest_django import DjangoAssertNumQueries, Settings
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import Incident, IncidentSeverity, IncidentStatus
@@ -23,7 +25,7 @@ from firetower.slack_app.handlers.new_incident import (
 
 
 @pytest.fixture
-def submitted_view():
+def submitted_view() -> dict[str, Any]:
     view = _build_new_incident_modal(
         channel_id="C_INVOKE", user_id="U_REPORTER", severity="P1"
     )
@@ -50,7 +52,7 @@ def submitted_view():
 
 
 @pytest.fixture
-def recent_incident(db):
+def recent_incident(db: None) -> Incident:
     return Incident.objects.create(
         title="Existing incident", severity=IncidentSeverity.P1
     )
@@ -62,7 +64,9 @@ class TestRecentIncidentBlocks:
         assert _build_recent_incident_blocks() == []
 
     @pytest.mark.parametrize("configured_minutes", [None, 1, 5, 30])
-    def test_time_window_privacy_and_order(self, settings, configured_minutes):
+    def test_time_window_privacy_and_order(
+        self, settings: Settings, configured_minutes: int | None
+    ):
         if configured_minutes is not None:
             settings.SLACK = {
                 **settings.SLACK,
@@ -114,7 +118,9 @@ class TestRecentIncidentBlocks:
             (IncidentStatus.CANCELED, False),
         ],
     )
-    def test_only_warns_for_unresolved_incidents(self, status, should_warn):
+    def test_only_warns_for_unresolved_incidents(
+        self, status: IncidentStatus, should_warn: bool
+    ):
         incident = Incident.objects.create(
             title="Recent incident", severity="P1", status=status
         )
@@ -144,7 +150,7 @@ class TestRecentIncidentBlocks:
         ]
 
     @pytest.mark.parametrize("has_slack_profile", [True, False])
-    def test_topic_format_includes_captain(self, has_slack_profile):
+    def test_topic_format_includes_captain(self, has_slack_profile: bool):
         captain = User.objects.create_user(
             username="captain@example.com", first_name="Jane", last_name="Doe"
         )
@@ -164,7 +170,9 @@ class TestRecentIncidentBlocks:
             f"|{incident.incident_number} Existing incident> | IC: {captain_label}"
         )
 
-    def test_batches_captain_lookups(self, django_assert_num_queries):
+    def test_batches_captain_lookups(
+        self, django_assert_num_queries: DjangoAssertNumQueries
+    ):
         for i in range(3):
             captain = User.objects.create_user(username=f"captain-{i}")
             ExternalProfile.objects.create(
@@ -221,7 +229,12 @@ class TestRecentIncidentBlocks:
 @pytest.mark.django_db(transaction=True)
 class TestRecentIncidentConfirmation:
     @patch("firetower.slack_app.handlers.new_incident._create_incident_via_db")
-    def test_prompts_before_creating(self, create, recent_incident, submitted_view):
+    def test_prompts_before_creating(
+        self,
+        create: MagicMock,
+        recent_incident: Incident,
+        submitted_view: dict[str, Any],
+    ):
         ack = MagicMock()
         client = MagicMock()
 
@@ -261,7 +274,10 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_confirmation_submits_preserved_form(
-        self, create, recent_incident, submitted_view
+        self,
+        create: MagicMock,
+        recent_incident: Incident,
+        submitted_view: dict[str, Any],
     ):
         ack = MagicMock()
         body = {"user": {"id": "U_REPORTER"}}
@@ -294,7 +310,9 @@ class TestRecentIncidentConfirmation:
         "firetower.slack_app.handlers.new_incident._create_incident_via_db",
         return_value=None,
     )
-    def test_no_recent_incidents_creates_immediately(self, create, submitted_view):
+    def test_no_recent_incidents_creates_immediately(
+        self, create: MagicMock, submitted_view: dict[str, Any]
+    ):
         ack = MagicMock()
         client = MagicMock()
 
@@ -312,7 +330,11 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_lookup_failure_does_not_block_creation(
-        self, create, error, submitted_view, caplog
+        self,
+        create: MagicMock,
+        error: type[OperationalError] | type[InterfaceError] | type[ValueError],
+        submitted_view: dict[str, Any],
+        caplog: pytest.LogCaptureFixture,
     ):
         ack = MagicMock()
         client = MagicMock()
@@ -338,7 +360,11 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_timeout_creates_immediately(
-        self, create, executor, submitted_view, caplog
+        self,
+        create: MagicMock,
+        executor: MagicMock,
+        submitted_view: dict[str, Any],
+        caplog: pytest.LogCaptureFixture,
     ):
         ack = MagicMock()
         client = MagicMock()
@@ -363,7 +389,7 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_worker_submission_failure_creates_immediately(
-        self, create, executor, submitted_view
+        self, create: MagicMock, executor: MagicMock, submitted_view: dict[str, Any]
     ):
         executor.submit.side_effect = RuntimeError("Executor unavailable")
         ack = MagicMock()
@@ -380,7 +406,7 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_does_not_wait_for_worker_or_apply_late_results(
-        self, create, submitted_view
+        self, create: MagicMock, submitted_view: dict[str, Any]
     ):
         release = Event()
         ack = MagicMock()
@@ -430,7 +456,11 @@ class TestRecentIncidentConfirmation:
         side_effect=OperationalError,
     )
     def test_db_outage_still_creates_fallback(
-        self, lookup, create, fallback, submitted_view
+        self,
+        lookup: MagicMock,
+        create: MagicMock,
+        fallback: MagicMock,
+        submitted_view: dict[str, Any],
     ):
         ack = MagicMock()
         client = MagicMock()
@@ -449,7 +479,7 @@ class TestRecentIncidentConfirmation:
         assert form["skip_paging"] is True
 
     def test_severity_change_preserves_confirmation(
-        self, recent_incident, submitted_view
+        self, recent_incident: Incident, submitted_view: dict[str, Any]
     ):
         ack = MagicMock()
         body = {"user": {"id": "U_REPORTER"}}
@@ -482,7 +512,7 @@ class TestRecentIncidentConfirmation:
             "private"
         }
 
-    def test_initial_form_uses_create(self, submitted_view):
+    def test_initial_form_uses_create(self, submitted_view: dict[str, Any]):
         assert submitted_view["submit"]["text"] == "Create"
 
     @patch("firetower.slack_app.handlers.new_incident._check_recent_incidents")
@@ -491,7 +521,7 @@ class TestRecentIncidentConfirmation:
         return_value=None,
     )
     def test_acknowledges_after_lookup_before_creation(
-        self, create, lookup, submitted_view
+        self, create: MagicMock, lookup: MagicMock, submitted_view: dict[str, Any]
     ):
         ack = MagicMock()
 
@@ -500,7 +530,7 @@ class TestRecentIncidentConfirmation:
             create.assert_not_called()
             return []
 
-        def save(*args, **kwargs):
+        def save(*args: object, **kwargs: bool):
             ack.assert_called_once_with()
 
         lookup.side_effect = check
@@ -515,7 +545,7 @@ class TestRecentIncidentConfirmation:
 
     @patch("firetower.slack_app.handlers.new_incident._check_recent_incidents")
     def test_invalid_title_does_not_check_recent_incidents(
-        self, lookup, submitted_view
+        self, lookup: MagicMock, submitted_view: dict[str, Any]
     ):
         submitted_view["state"]["values"]["title_block"]["title"]["value"] = ""
         ack = MagicMock()
@@ -553,7 +583,7 @@ class TestRecentIncidentQueryTimeout:
             cursor.execute("SHOW statement_timeout")
             assert cursor.fetchone()[0] == "0"
 
-    def test_success_closes_worker_connection(self, recent_incident):
+    def test_success_closes_worker_connection(self, recent_incident: Incident):
         assert _lookup_recent_incidents()
         assert connection.connection is None
 

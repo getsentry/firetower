@@ -9,6 +9,7 @@ import sentry_sdk
 from notion_client import Client
 
 from firetower.integrations.services.slack import is_slack_url
+from firetower.json_values import optional_str
 
 logger = logging.getLogger(__name__)
 
@@ -135,34 +136,35 @@ class NotionService:
             if start_cursor:
                 kwargs["start_cursor"] = start_cursor
 
-            for attempt in range(3):
-                try:
-                    response = cast(dict[str, Any], self.client.users.list(**kwargs))
-                    break
-                except Exception as exc:
-                    if attempt == 2:
-                        raise
-                    wait = 2**attempt
-                    logger.warning(
-                        "Notion users.list failed (attempt %d/3): %s. Retrying in %ds.",
-                        attempt + 1,
-                        exc,
-                        wait,
-                    )
-                    time.sleep(wait)
+            response = self._list_users_page(kwargs)
 
             for user in response.get("results", []):
                 if "person" in user:
                     email = user["person"].get("email", "")
                     if email:
                         users[email] = {"name": user.get("name", ""), "id": user["id"]}
-            start_cursor = response.get("next_cursor")
+            start_cursor = optional_str(response.get("next_cursor"))
             if not start_cursor:
                 break
 
         _users_cache[self._integration_token] = users
         self._users = users
         return users
+
+    def _list_users_page(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        for attempt in range(2):
+            try:
+                return cast(dict[str, Any], self.client.users.list(**kwargs))
+            except Exception as exc:  # noqa: BLE001 - retried; the final attempt raises
+                wait = 2**attempt
+                logger.warning(
+                    "Notion users.list failed (attempt %d/3): %s. Retrying in %ds.",
+                    attempt + 1,
+                    exc,
+                    wait,
+                )
+                time.sleep(wait)
+        return cast(dict[str, Any], self.client.users.list(**kwargs))
 
     def _postmortem_properties(
         self,
@@ -409,7 +411,7 @@ class NotionService:
                 )
                 response.raise_for_status()
                 return True
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - retries any failed send
                 if attempt == max_retries - 1:
                     logger.error(
                         "Max retries reached sending markdown to Notion page %s",
@@ -442,8 +444,10 @@ class NotionService:
                 timeout=30.0,
             )
             create_resp.raise_for_status()
-            upload_id = create_resp.json()["id"]
-        except Exception as exc:
+            upload_id = optional_str(create_resp.json()["id"])
+            if upload_id is None:
+                raise ValueError("Notion file upload response has no id")
+        except Exception as exc:  # noqa: BLE001 - upload is best effort and reported to Sentry
             sentry_sdk.capture_exception(exc)
             logger.warning("Failed to create Notion file upload: %s", exc)
             return None
@@ -456,7 +460,7 @@ class NotionService:
             )
             send_resp.raise_for_status()
             return upload_id
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - upload is best effort and reported to Sentry
             sentry_sdk.capture_exception(exc)
             logger.warning(
                 "Failed to send file to Notion upload %s: %s", upload_id, exc
@@ -472,8 +476,9 @@ class NotionService:
             return None
         ext = content_type.split("/")[-1] if "/" in content_type else "png"
         upload_id = self._upload_file_to_notion(data, f"image.{ext}", content_type)
+        image_content: dict[str, Any]
         if upload_id:
-            image_content: dict[str, Any] = {
+            image_content = {
                 "type": "file_upload",
                 "file_upload": {"id": upload_id},
             }
@@ -563,7 +568,7 @@ class NotionService:
                         block_id=block_id, children=children
                     ),
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - retries any failed append
                 if attempt == max_retries - 1:
                     break
                 wait = 2**attempt
@@ -593,7 +598,9 @@ def _create_slack_content(
 
 
 def _message_to_bullet(msg: dict[str, Any]) -> dict[str, Any]:
-    dt: datetime = msg["date_time"]
+    dt = msg["date_time"]
+    if not isinstance(dt, datetime):
+        raise TypeError("Slack message has no parsed date_time")
     author = msg.get("author") or "unknown"
     text = msg.get("text") or ""
     suffix = f" {author}: {text}"[:_NOTION_RICH_TEXT_LIMIT]

@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfile, ExternalProfileType
 from firetower.incidents.models import (
     ExternalLinkType,
     Incident,
@@ -32,7 +32,11 @@ def _format_incident_line(
 
 
 def handle_list_command(
-    ack: Any, body: dict, command: dict, respond: Any, client: Any = None
+    ack: Any,
+    body: dict[str, Any],
+    command: dict[str, Any],
+    respond: Any,
+    client: Any = None,
 ) -> None:
     ack()
 
@@ -49,7 +53,7 @@ def handle_list_command(
             is_private=False,
         )
         .select_related("captain")
-        .prefetch_related("external_links", "captain__external_profiles")
+        .prefetch_related("external_links")
         .order_by("-created_at")
     )
 
@@ -60,13 +64,12 @@ def handle_list_command(
                 slack_urls[inc.id] = link.url
                 break
 
-    captain_slack_ids: dict[int, str] = {}
-    for inc in incidents:
-        if inc.captain_id and inc.captain and inc.captain_id not in captain_slack_ids:
-            for profile in inc.captain.external_profiles.all():
-                if profile.type == ExternalProfileType.SLACK:
-                    captain_slack_ids[inc.captain_id] = profile.external_id
-                    break
+    captain_slack_ids: dict[int, str] = dict(
+        ExternalProfile.objects.filter(
+            user_id__in={inc.captain_id for inc in incidents if inc.captain_id},
+            type=ExternalProfileType.SLACK,
+        ).values_list("user_id", "external_id")
+    )
 
     active = [i for i in incidents if i.status == IncidentStatus.ACTIVE]
     mitigated = [i for i in incidents if i.status == IncidentStatus.MITIGATED]

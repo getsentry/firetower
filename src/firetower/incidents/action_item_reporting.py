@@ -232,7 +232,7 @@ def build_action_item_dashboard(
             ).casefold()
         ]
 
-    def risk_order(item: ActionItem) -> tuple:
+    def risk_order(item: ActionItem) -> tuple[int, int, datetime, int]:
         reasons = flags[item.id]
         rank = next(
             (

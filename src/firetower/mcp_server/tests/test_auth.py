@@ -3,6 +3,7 @@
 import asyncio
 import time
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import jwt
@@ -16,6 +17,7 @@ from firetower.mcp_server.auth import (
     SentryGoogleProvider,
     require_sentry_account,
 )
+from firetower.testing import as_mock
 
 TEST_AUD = "test-client-id.apps.googleusercontent.com"
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -23,11 +25,11 @@ _OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
 def _id_token(
-    signing_key=_KEY,
-    aud=TEST_AUD,
-    iss="https://accounts.google.com",
-    exp=None,
-    **claims,
+    signing_key: rsa.RSAPrivateKey = _KEY,
+    aud: str = TEST_AUD,
+    iss: str = "https://accounts.google.com",
+    exp: int | None = None,
+    **claims: str | bool | None,
 ):
     payload = {
         "aud": aud,
@@ -39,7 +41,9 @@ def _id_token(
     return jwt.encode(payload, signing_key, algorithm="RS256")
 
 
-def _provider(jwks_public_key=None, audience=TEST_AUD):
+def _provider(
+    jwks_public_key: rsa.RSAPublicKey | None = None, audience: str = TEST_AUD
+) -> SentryGoogleProvider:
     provider = object.__new__(SentryGoogleProvider)  # skip GoogleProvider.__init__
     provider._expected_audience = audience
     jwks = MagicMock()
@@ -47,7 +51,7 @@ def _provider(jwks_public_key=None, audience=TEST_AUD):
         key=jwks_public_key or _KEY.public_key()
     )
     provider._jwks_client = jwks
-    provider._token_validator = SimpleNamespace(
+    provider._token_validator = MagicMock(
         verify_token=AsyncMock(
             return_value=SimpleNamespace(
                 claims={
@@ -59,19 +63,21 @@ def _provider(jwks_public_key=None, audience=TEST_AUD):
             )
         )
     )
-    provider._group_membership_checker = SimpleNamespace(
+    provider._group_membership_checker = MagicMock(
         is_member=AsyncMock(return_value=True)
     )
     return provider
 
 
 def _extract(
-    idp_tokens: dict, include_access_token: bool = True, **provider_kwargs
-) -> dict | None:
+    idp_tokens: dict[str, Any],
+    include_access_token: bool = True,
+    jwks_public_key: rsa.RSAPublicKey | None = None,
+) -> dict[str, Any] | None:
     tokens = dict(idp_tokens)
     if include_access_token and "id_token" in tokens:
         tokens.setdefault("access_token", "opaque-google-token")
-    return asyncio.run(_provider(**provider_kwargs)._extract_upstream_claims(tokens))
+    return asyncio.run(_provider(jwks_public_key)._extract_upstream_claims(tokens))
 
 
 def test_admits_verified_sentry_account():
@@ -87,7 +93,7 @@ def test_admits_verified_sentry_account():
 
 def test_rejects_sentry_account_outside_access_group():
     provider = _provider()
-    provider._group_membership_checker.is_member.return_value = False
+    as_mock(provider._group_membership_checker.is_member).return_value = False
     token = _id_token(hd="sentry.io", email="a@sentry.io", email_verified=True)
 
     with pytest.raises(FastMCPError, match=ACCESS_GROUP):
@@ -97,7 +103,7 @@ def test_rejects_sentry_account_outside_access_group():
             )
         )
 
-    provider._group_membership_checker.is_member.assert_awaited_once_with(
+    as_mock(provider._group_membership_checker.is_member).assert_awaited_once_with(
         "opaque-google-token", "a@sentry.io"
     )
 
@@ -216,7 +222,9 @@ def test_rejects_expired_token_for_different_access_token_identity():
 
 def test_rejects_expired_token_for_different_access_token_subject():
     provider = _provider()
-    provider._token_validator.verify_token.return_value.claims["sub"] = "other-subject"
+    as_mock(provider._token_validator.verify_token).return_value.claims["sub"] = (
+        "other-subject"
+    )
     expired = _id_token(
         exp=int(time.time()) - 3600,
         hd="sentry.io",
@@ -259,19 +267,21 @@ def test_rejects_when_jwks_fetch_fails():
     # jwt.PyJWKClientError, which is NOT a subclass of InvalidTokenError. It must
     # still surface as a controlled FastMCPError, not propagate raw.
     provider = _provider()
-    provider._jwks_client.get_signing_key_from_jwt.side_effect = jwt.PyJWKClientError(
-        "boom"
-    )
+    as_mock(
+        provider._jwks_client.get_signing_key_from_jwt
+    ).side_effect = jwt.PyJWKClientError("boom")
     token = _id_token(hd="sentry.io", email="a@sentry.io", email_verified=True)
     with pytest.raises(FastMCPError):
         asyncio.run(provider._extract_upstream_claims({"id_token": token}))
 
 
-def test_group_membership_checker_uses_transitive_membership(monkeypatch):
+def test_group_membership_checker_uses_transitive_membership(
+    monkeypatch: pytest.MonkeyPatch,
+):
     requests = []
 
     class FakeResponse:
-        def __init__(self, status_code, body):
+        def __init__(self, status_code: int, body: dict[str, Any]):
             self.status_code = status_code
             self._body = body
 
@@ -285,7 +295,9 @@ def test_group_membership_checker_uses_transitive_membership(monkeypatch):
         async def __aexit__(self, *_args):
             return None
 
-        async def get(self, url, *, params, headers):
+        async def get(
+            self, url: str, *, params: dict[str, str], headers: dict[str, str]
+        ):
             requests.append((url, params, headers))
             if url == auth.GOOGLE_GROUPS_LOOKUP_URL:
                 return FakeResponse(200, {"name": "groups/team"})
@@ -313,7 +325,7 @@ def test_group_membership_checker_uses_transitive_membership(monkeypatch):
     ]
 
 
-def test_group_membership_checker_fails_closed(monkeypatch):
+def test_group_membership_checker_fails_closed(monkeypatch: pytest.MonkeyPatch):
     class FakeResponse:
         status_code = 403
 
@@ -342,11 +354,11 @@ def test_init_requires_client_id():
 
 
 class _FakeToken:
-    def __init__(self, claims: dict):
+    def __init__(self, claims: dict[str, Any]):
         self.claims = claims
 
 
-def test_fallback_admits_sentry(monkeypatch):
+def test_fallback_admits_sentry(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         auth,
         "get_access_token",
@@ -399,13 +411,13 @@ def test_fallback_admits_sentry(monkeypatch):
         },
     ],
 )
-def test_fallback_rejects(monkeypatch, claims):
+def test_fallback_rejects(monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]):
     monkeypatch.setattr(auth, "get_access_token", lambda: _FakeToken(claims))
     with pytest.raises(FastMCPError):
         require_sentry_account()
 
 
-def test_fallback_rejects_when_no_token(monkeypatch):
+def test_fallback_rejects_when_no_token(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(auth, "get_access_token", lambda: None)
     with pytest.raises(FastMCPError):
         require_sentry_account()

@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from firetower.integrations.models import LinearOAuthToken
+from firetower.json_values import optional_str
 
 logger = logging.getLogger(__name__)
 
@@ -154,7 +155,9 @@ def _errors_are_not_found(errors: Any) -> bool:
     return all(_error_is_not_found(err) for err in errors)
 
 
-def _complete_connection_data(response: dict, field: str) -> dict | None:
+def _complete_connection_data(
+    response: dict[str, Any], field: str
+) -> dict[str, Any] | None:
     """Keep sibling nodes only when every GraphQL error names a specific node."""
     data = response.get("data")
     connection = data.get(field) if isinstance(data, dict) else None
@@ -198,7 +201,7 @@ class LinearService:
         assert settings.LINEAR is not None
         self.client_id = settings.LINEAR.get("CLIENT_ID")
         self.client_secret = settings.LINEAR.get("CLIENT_SECRET")
-        self.api_key = settings.LINEAR.get("API_KEY")
+        self.api_key = optional_str(settings.LINEAR.get("API_KEY"))
         configured_max_retries = (
             max_retries
             if max_retries is not None
@@ -243,6 +246,8 @@ class LinearService:
             response.raise_for_status()
             data = response.json()
             access_token = data["access_token"]
+            if not isinstance(access_token, str):
+                raise ValueError("Linear token response has a non-string access_token")
 
             expires_in = data.get("expires_in")
             if expires_in is not None:
@@ -279,7 +284,7 @@ class LinearService:
         return self._request_new_token()
 
     def _make_graphql_request(
-        self, query: str, variables: dict | None, access_token: str
+        self, query: str, variables: dict[str, Any] | None, access_token: str
     ) -> requests.Response:
         auth_value = access_token if self.api_key else f"Bearer {access_token}"
         return requests.post(
@@ -305,13 +310,13 @@ class LinearService:
     def _graphql(
         self,
         query: str,
-        variables: dict | None = None,
+        variables: dict[str, Any] | None = None,
         retryable: bool = True,
         *,
         raise_on_error: bool = False,
         not_found_is_empty: bool = False,
         partial_connection: str | None = None,
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         access_token = self._get_access_token()
         if not access_token:
             logger.warning(
@@ -606,7 +611,7 @@ class LinearService:
         data = self._graphql(mutation, {"id": issue_id, "labelId": label_id})
         if not data:
             return False
-        return data.get("issueAddLabel", {}).get("success", False)
+        return data.get("issueAddLabel", {}).get("success") is True
 
     def create_attachment(self, issue_id: str, url: str, title: str) -> bool:
         mutation = """
@@ -624,7 +629,7 @@ class LinearService:
         if not data:
             return False
 
-        return data.get("attachmentCreate", {}).get("success", False)
+        return data.get("attachmentCreate", {}).get("success") is True
 
     def get_misfiled_action_items(
         self, team_id: str, reminder_marker: str
@@ -669,7 +674,7 @@ class LinearService:
             issues.extend(page["nodes"])
             if not page["pageInfo"]["hasNextPage"]:
                 return issues
-            next_cursor = page["pageInfo"]["endCursor"]
+            next_cursor = optional_str(page["pageInfo"]["endCursor"])
             if not next_cursor or next_cursor == cursor:
                 logger.info("Incomplete Linear misfiled action item pagination")
                 return None
@@ -699,7 +704,7 @@ class LinearService:
         if not data:
             return False
 
-        return data.get("commentCreate", {}).get("success", False)
+        return data.get("commentCreate", {}).get("success") is True
 
     def update_issue(
         self,
@@ -747,7 +752,7 @@ class LinearService:
         if not data:
             return False
 
-        return data.get("issueUpdate", {}).get("success", False)
+        return data.get("issueUpdate", {}).get("success") is True
 
     def get_workflow_states(self, team_id: str) -> dict[str, str] | None:
         if self._workflow_states_cache is not None:
@@ -788,7 +793,7 @@ class LinearService:
         return states
 
     def _parse_child_issue_page(
-        self, issue: dict | None
+        self, issue: dict[str, Any] | None
     ) -> tuple[list[dict[str, Any]], str | None] | None:
         children = (issue or {}).get("children") or {}
         nodes = children.get("nodes")

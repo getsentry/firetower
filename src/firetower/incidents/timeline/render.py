@@ -62,6 +62,6 @@ def render_timeline_event(event: TimelineEvent) -> str:
                 pagerduty = cast(PagerDutyPayload, event.payload)
                 return f"PagerDuty page triggered for {pagerduty['service']}"
             case _:
-                assert_never(event_type)
+                assert_never(event_type)  # ty: ignore[type-assertion-failure] - ty does not narrow Django TextChoices to Never; mypy checks exhaustiveness
     except (KeyError, TypeError, ValueError):
         return "Timeline event could not be rendered."

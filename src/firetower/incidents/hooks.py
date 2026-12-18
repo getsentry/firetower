@@ -11,7 +11,11 @@ from django.db import transaction
 from django.utils import timezone
 from django_q.tasks import Schedule
 
-from firetower.auth.models import ExternalProfile, ExternalProfileType
+from firetower.auth.models import (
+    ExternalProfile,
+    ExternalProfileType,
+    get_external_profile,
+)
 from firetower.incidents.allocation import adopt_on_create_enabled
 from firetower.incidents.models import (
     ExternalLink,
@@ -305,7 +309,7 @@ SLACK_TOPIC_MAX_LENGTH = 250
 
 
 def get_slack_user_id(user: User) -> str | None:
-    profile = user.external_profiles.filter(type=ExternalProfileType.SLACK).first()
+    profile = get_external_profile(user, ExternalProfileType.SLACK)
     return profile.external_id if profile else None
 
 
@@ -384,9 +388,7 @@ def _invite_user_to_channel(
 ) -> None:
     try:
         if slack_user_id is None:
-            profile = user.external_profiles.filter(
-                type=ExternalProfileType.SLACK
-            ).first()
+            profile = get_external_profile(user, ExternalProfileType.SLACK)
             slack_user_id = profile.external_id if profile else None
         if slack_user_id:
             _slack_service.invite_to_channel(channel_id, [slack_user_id])
@@ -474,7 +476,8 @@ def _invite_oncall_to_channel(
         seen_emails: set[str] = set()
         for oncall_user in oncall_users:
             email = oncall_user.get("email")
-            escalation_level: int | None = oncall_user.get("escalation_level")
+            level = oncall_user.get("escalation_level")
+            escalation_level = level if isinstance(level, int) else None
             if escalation_level is not None and escalation_level > max_level:
                 continue
             if not email or email in seen_emails:
@@ -758,7 +761,7 @@ def _create_datadog_notebook(incident: Incident, channel_id: str) -> None:
 def _do_create_troubleshooting_doc(
     channel_name: str,
     incident_url: str | None,
-) -> dict | None:
+) -> dict[str, Any] | None:
     """Create a Notion troubleshooting page via the API.
 
     Returns the Notion page dict on success, None otherwise.
@@ -1765,7 +1768,8 @@ def _is_incidents_own_channel(incident: Incident, channel_id: str) -> bool:
     channel_info = _slack_service.get_channel_info(channel_id)
     if not channel_info:
         return False
-    return channel_info.get("name") == build_channel_name(incident)
+    name = channel_info.get("name")
+    return isinstance(name, str) and name == build_channel_name(incident)
 
 
 def on_visibility_changed(incident: Incident) -> None:

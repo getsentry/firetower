@@ -125,7 +125,11 @@ def get_bolt_app() -> App:
 
 
 def handle_command(
-    ack: Any, body: dict, command: dict, respond: Any, client: Any = None
+    ack: Any,
+    body: dict[str, Any],
+    command: dict[str, Any],
+    respond: Any,
+    client: Any = None,
 ) -> None:
     close_old_connections()
     raw_text = (body.get("text") or "").strip()

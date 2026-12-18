@@ -15,7 +15,7 @@ STATUS_CHANNEL_ID = "C_TEST_STATUS_CHANNEL"
 
 
 @pytest.fixture
-def user(db):
+def user(db: None) -> User:
     u = User.objects.create_user(
         username="test@example.com",
         email="test@example.com",
@@ -31,7 +31,7 @@ def user(db):
 
 
 @pytest.fixture
-def incident(user):
+def incident(user: User) -> Incident:
     inc = Incident(
         title="Test Incident",
         severity=IncidentSeverity.P2,

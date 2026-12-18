@@ -1,12 +1,14 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from inspect import unwrap
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser, User
 from django_q.models import Schedule
+from pytest_django import DjangoAssertNumQueries, Settings
 from rest_framework.test import APIClient
 
 from firetower.incidents.action_item_periods import (
@@ -28,7 +30,9 @@ SECRET_TEAM_ID = "33333333-3333-4333-8333-333333333333"
 
 
 @pytest.fixture
-def dashboard(settings, monkeypatch, _disable_linear):
+def dashboard(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, _disable_linear
+) -> tuple[APIClient, User, Incident]:
     settings.LINEAR = {
         "ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14,
         "ACTION_ITEM_SLO_DAYS_MEDIUM_PRIORITY": 30,
@@ -49,7 +53,9 @@ def dashboard(settings, monkeypatch, _disable_linear):
     return client, user, incident
 
 
-def make_item(incident, **kwargs):
+def make_item(
+    incident: Incident, **kwargs: User | int | datetime | str | date | None
+) -> ActionItem:
     number = ActionItem.objects.count() + 1
     defaults = {
         "linear_issue_id": f"issue-{number}",
@@ -70,7 +76,9 @@ def make_item(incident, **kwargs):
 
 @pytest.mark.django_db
 class TestActionItemDashboard:
-    def test_summary_counts_only_open_risks_and_real_completions(self, dashboard):
+    def test_summary_counts_only_open_risks_and_real_completions(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         make_item(
             incident,
@@ -121,7 +129,7 @@ class TestActionItemDashboard:
 
         response = client.get(URL)
         assert response.status_code == 200
-        data = response.data
+        data = response.json()
         summary = data["summary"]
         assert summary["open"] == 6
         assert summary["todo"] == 5
@@ -150,21 +158,23 @@ class TestActionItemDashboard:
         assert data["teams"][0]["completion_rate"] == 40
 
     @pytest.mark.parametrize("time_range", TIME_RANGES)
-    def test_presets_return_server_resolved_bounds(self, dashboard, time_range):
+    def test_presets_return_server_resolved_bounds(
+        self, dashboard: tuple[APIClient, User, Incident], time_range: str
+    ):
         client, _, _ = dashboard
         response = client.get(URL, {"time_range": time_range})
         assert response.status_code == 200
         start = get_range_start(time_range, NOW)
-        assert response.data["time_range"] == {
+        assert response.json()["time_range"] == {
             "key": time_range,
             "label": TIME_RANGES[time_range],
             "start": start.isoformat() if start is not None else None,
             "end": NOW.isoformat(),
         }
-        assert 1 <= len(response.data["trend"]["buckets"]) <= 15
+        assert 1 <= len(response.json()["trend"]["buckets"]) <= 15
 
     def test_range_scopes_every_activity_view_by_linear_creation_not_incident_date(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, user, incident = dashboard
         Incident.objects.filter(pk=incident.pk).update(
@@ -215,7 +225,7 @@ class TestActionItemDashboard:
 
         data = client.get(
             URL, {"time_range": "7d", "severity": "P1", "view": "open"}
-        ).data
+        ).json()
         assert data["summary"]["created_count"] == 4
         assert data["summary"]["completed_count"] == 1
         assert data["summary"]["open"] == data["summary"]["overdue"] == 1
@@ -233,7 +243,7 @@ class TestActionItemDashboard:
         assert "Private team" not in str(data)
         assert "Infrastructure" not in str(data)
 
-        all_time = client.get(URL, {"severity": "P1", "view": "open"}).data
+        all_time = client.get(URL, {"severity": "P1", "view": "open"}).json()
         assert all_time["time_range"]["key"] == "all"
         assert all_time["summary"]["created_count"] == 6
         assert all_time["summary"]["completed_count"] == 2
@@ -241,7 +251,7 @@ class TestActionItemDashboard:
         assert old_open.id in [row["id"] for row in all_time["queue"]["results"]]
 
     def test_range_start_and_now_are_inclusive_but_future_items_are_excluded(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, _, incident = dashboard
         start = NOW - timedelta(days=7)
@@ -249,23 +259,27 @@ class TestActionItemDashboard:
         first = make_item(incident, created_at=start)
         last = make_item(incident, created_at=NOW)
         make_item(incident, created_at=NOW + timedelta(microseconds=1))
-        data = client.get(URL, {"time_range": "7d", "view": "open"}).data
+        data = client.get(URL, {"time_range": "7d", "view": "open"}).json()
         assert data["summary"]["created_count"] == 2
         assert {row["id"] for row in data["queue"]["results"]} == {first.id, last.id}
         assert sum(bucket["created"] for bucket in data["trend"]["buckets"]) == 2
 
-    def test_range_does_not_change_integration_coverage_reporting(self, dashboard):
+    def test_range_does_not_change_integration_coverage_reporting(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         make_item(incident, created_at=NOW - timedelta(days=100))
         Incident.objects.create(
             title="Never synced", severity="P1", linear_parent_issue_id="other"
         )
-        data = client.get(URL, {"time_range": "7d"}).data
+        data = client.get(URL, {"time_range": "7d"}).json()
         assert data["summary"]["open"] == 0
         assert data["freshness"]["linked_incidents"] == 2
         assert data["freshness"]["unsynced_incidents"] == 1
 
-    def test_deadline_and_idle_boundaries(self, dashboard):
+    def test_deadline_and_idle_boundaries(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         overdue = make_item(
             incident,
@@ -280,13 +294,15 @@ class TestActionItemDashboard:
         make_item(
             incident, assignee=user, priority=3, created_at=NOW - timedelta(days=26)
         )
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["summary"]["overdue"] == 1
         assert data["summary"]["due_soon"] == 1
         assert data["summary"]["stalled"] == 1
         assert [row["id"] for row in data["queue"]["results"]] == [overdue.id, soon.id]
 
-    def test_explicit_due_date_changes_and_removal_update_risk(self, dashboard):
+    def test_explicit_due_date_changes_and_removal_update_risk(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         item = make_item(
             incident,
@@ -294,26 +310,28 @@ class TestActionItemDashboard:
             priority=4,
             linear_due_date=NOW.date() - timedelta(days=1),
         )
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert data["summary"]["overdue"] == 1
         assert data["queue"]["results"][0]["deadline_source"] == "linear_due_date"
         assert data["queue"]["results"][0]["due_date"] == "2026-11-16"
 
         item.linear_due_date = NOW.date() + timedelta(days=2)
         item.save(update_fields=["linear_due_date"])
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert data["summary"]["overdue"] == 0
         assert data["summary"]["due_soon"] == 1
 
         item.linear_due_date = None
         item.save(update_fields=["linear_due_date"])
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert data["summary"]["overdue"] == 0
         assert data["summary"]["due_soon"] == 0
         assert data["queue"]["results"][0]["slo_deadline"] is None
         assert data["queue"]["results"][0]["deadline_source"] is None
 
-    def test_linear_sla_changes_override_the_priority_target(self, dashboard):
+    def test_linear_sla_changes_override_the_priority_target(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         item = make_item(
             incident,
@@ -322,21 +340,23 @@ class TestActionItemDashboard:
             created_at=NOW - timedelta(days=20),
             linear_sla_breaches_at=NOW + timedelta(days=5),
         )
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert data["summary"]["overdue"] == 0
         assert data["queue"]["results"][0]["deadline_source"] == "linear_sla"
 
         item.linear_sla_breaches_at = NOW - timedelta(days=1)
         item.save(update_fields=["linear_sla_breaches_at"])
-        assert client.get(URL).data["summary"]["overdue"] == 1
+        assert client.get(URL).json()["summary"]["overdue"] == 1
 
         item.linear_sla_breaches_at = None
         item.save(update_fields=["linear_sla_breaches_at"])
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["summary"]["overdue"] == 1
         assert data["queue"]["results"][0]["deadline_source"] == "priority_slo"
 
-    def test_on_time_metrics_use_current_linear_deadlines(self, dashboard):
+    def test_on_time_metrics_use_current_linear_deadlines(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         done = {
             "status": "Done",
@@ -355,15 +375,17 @@ class TestActionItemDashboard:
             **done,
         )
         make_item(incident, priority=4, **done)
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["summary"]["completed_count"] == 4
         assert data["summary"]["on_time_sample"] == 3
         assert data["summary"]["on_time_percent"] == 66.7
         dated.linear_due_date = NOW.date() - timedelta(days=5)
         dated.save(update_fields=["linear_due_date"])
-        assert client.get(URL).data["summary"]["on_time_percent"] == 33.3
+        assert client.get(URL).json()["summary"]["on_time_percent"] == 33.3
 
-    def test_unknown_activity_is_not_fabricated_from_sync_time(self, dashboard):
+    def test_unknown_activity_is_not_fabricated_from_sync_time(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         make_item(
             incident,
@@ -371,7 +393,7 @@ class TestActionItemDashboard:
             created_at=NOW - timedelta(days=200),
             linear_updated_at=None,
         )
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert data["summary"]["stalled"] == 0
         assert data["summary"]["unknown_activity"] == 1
         assert data["queue"]["results"][0]["idle_days"] is None
@@ -388,7 +410,9 @@ class TestActionItemDashboard:
             "service_account",
         ],
     )
-    def test_visibility_applies_to_every_part_of_report(self, dashboard, role):
+    def test_visibility_applies_to_every_part_of_report(
+        self, dashboard: tuple[APIClient, User, Incident], role: str
+    ):
         client, user, public = dashboard
         secret_owner = User.objects.create_user(username="hidden-owner")
         private = Incident.objects.create(
@@ -421,7 +445,7 @@ class TestActionItemDashboard:
             linear_team_name="Private ownership team",
             created_at=NOW - timedelta(days=20),
         )
-        data = client.get(URL).data
+        data = client.get(URL).json()
         visible = role in ("captain", "reporter", "participant")
         assert data["summary"]["open"] == (2 if visible else 1)
         assert data["summary"]["overdue"] == (1 if visible else 0)
@@ -432,16 +456,20 @@ class TestActionItemDashboard:
         assert sum(team["open"] for team in data["teams"]) == (2 if visible else 1)
         assert sum(bucket["count"] for bucket in data["aging"]) == (2 if visible else 1)
 
-    def test_canceled_incidents_excluded_but_closed_incidents_included(self, dashboard):
+    def test_canceled_incidents_excluded_but_closed_incidents_included(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, done = dashboard
         canceled = Incident.objects.create(
             title="Canceled", status="Canceled", severity="P0"
         )
         make_item(done)
         make_item(canceled)
-        assert client.get(URL).data["summary"]["open"] == 1
+        assert client.get(URL).json()["summary"]["open"] == 1
 
-    def test_severity_scopes_dashboard_but_queue_filters_do_not(self, dashboard):
+    def test_severity_scopes_dashboard_but_queue_filters_do_not(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, p1 = dashboard
         p2 = Incident.objects.create(title="Minor", severity="P2")
         first = make_item(
@@ -466,19 +494,21 @@ class TestActionItemDashboard:
                 "team": ENG_TEAM_ID,
                 "q": "CONNECTION",
             },
-        ).data
+        ).json()
         assert data["summary"]["open"] == 2
         assert data["summary"]["overdue"] == 1
         assert data["queue"]["count"] == 1
         assert data["queue"]["results"][0]["id"] == first.id
-        infrastructure = client.get(URL, {"severity": "P1", "team": INFRA_TEAM_ID}).data
+        infrastructure = client.get(
+            URL, {"severity": "P1", "team": INFRA_TEAM_ID}
+        ).json()
         assert infrastructure["queue"]["count"] == 1
-        assert client.get(URL, {"q": "infrastructure"}).data["queue"]["count"] == 1
+        assert client.get(URL, {"q": "infrastructure"}).json()["queue"]["count"] == 1
         assert (
-            client.get(URL, {"q": p1.incident_number.lower()}).data["queue"]["count"]
+            client.get(URL, {"q": p1.incident_number.lower()}).json()["queue"]["count"]
             == 2
         )
-        assert client.get(URL, {"q": "not-found"}).data["summary"]["open"] == 3
+        assert client.get(URL, {"q": "not-found"}).json()["summary"]["open"] == 3
 
     @pytest.mark.parametrize(
         "view",
@@ -492,7 +522,9 @@ class TestActionItemDashboard:
             "no_priority",
         ],
     )
-    def test_queue_views_match_their_summary_count(self, dashboard, view):
+    def test_queue_views_match_their_summary_count(
+        self, dashboard: tuple[APIClient, User, Incident], view: str
+    ):
         client, user, incident = dashboard
         make_item(
             incident,
@@ -504,10 +536,12 @@ class TestActionItemDashboard:
         make_item(incident, priority=0)
         make_item(incident, priority=2, created_at=NOW - timedelta(days=13))
         make_item(incident, assignee=user)
-        data = client.get(URL, {"view": view}).data
+        data = client.get(URL, {"view": view}).json()
         assert data["queue"]["count"] == data["summary"][view]
 
-    def test_teams_group_work_without_individual_identity(self, dashboard):
+    def test_teams_group_work_without_individual_identity(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, user, incident = dashboard
         other = User.objects.create_user(
             username="another-engineer", first_name="Another", last_name="Engineer"
@@ -521,7 +555,7 @@ class TestActionItemDashboard:
             linear_team_key="INFRA",
             linear_team_name="Infrastructure",
         )
-        data = client.get(URL, {"view": "open"}).data
+        data = client.get(URL, {"view": "open"}).json()
         assert [(team["id"], team["open"]) for team in data["teams"]] == [
             (ENG_TEAM_ID, 2),
             (INFRA_TEAM_ID, 1),
@@ -535,24 +569,26 @@ class TestActionItemDashboard:
                 not {"assignee_name", "assignee_avatar_url", "assignee_id"} & row.keys()
             )
         assert (
-            client.get(URL, {"view": "open", "q": other.get_full_name()}).data["queue"][
-                "count"
-            ]
+            client.get(URL, {"view": "open", "q": other.get_full_name()}).json()[
+                "queue"
+            ]["count"]
             == 0
         )
         ActionItem.objects.filter(pk=first.pk).update(assignee=other)
         assert (
-            client.get(URL, {"view": "open", "team": ENG_TEAM_ID}).data["queue"][
+            client.get(URL, {"view": "open", "team": ENG_TEAM_ID}).json()["queue"][
                 "count"
             ]
             == 2
         )
 
-    def test_missing_team_metadata_is_explicit_and_filterable(self, dashboard):
+    def test_missing_team_metadata_is_explicit_and_filterable(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         make_item(incident, linear_team_id="", linear_team_key="", linear_team_name="")
         make_item(incident)
-        data = client.get(URL, {"team": "unknown"}).data
+        data = client.get(URL, {"team": "unknown"}).json()
         assert data["summary"]["unknown_team"] == 1
         assert data["summary"]["open"] == 2
         assert data["queue"]["count"] == 1
@@ -561,7 +597,9 @@ class TestActionItemDashboard:
             == "Team not synced"
         )
 
-    def test_team_identity_comes_from_linear_not_identifier_prefix(self, dashboard):
+    def test_team_identity_comes_from_linear_not_identifier_prefix(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         item = make_item(
             incident,
@@ -570,13 +608,13 @@ class TestActionItemDashboard:
             linear_team_key="INFRA",
             linear_team_name="Infrastructure",
         )
-        data = client.get(URL, {"team": INFRA_TEAM_ID}).data
+        data = client.get(URL, {"team": INFRA_TEAM_ID}).json()
         assert data["teams"][0]["id"] == INFRA_TEAM_ID
         assert data["teams"][0]["name"] == "Infrastructure"
         assert data["queue"]["results"][0]["id"] == item.id
 
     def test_team_progress_includes_completed_only_teams_and_excludes_canceled_from_rate(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, _, incident = dashboard
         for _ in range(4):
@@ -600,7 +638,7 @@ class TestActionItemDashboard:
             linear_team_name="Retired team",
         )
 
-        data = client.get(URL).data
+        data = client.get(URL).json()
         teams = {team["id"]: team for team in data["teams"]}
         assert teams[ENG_TEAM_ID]["completed"] == 4
         assert teams[ENG_TEAM_ID]["open"] == 2
@@ -617,7 +655,7 @@ class TestActionItemDashboard:
         assert sum(team["total"] for team in teams.values()) == 10
 
     def test_positive_team_metrics_respect_visibility_and_severity_not_queue_filters(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, _, incident = dashboard
         make_item(incident, status="Done")
@@ -642,7 +680,7 @@ class TestActionItemDashboard:
         )
         data = client.get(
             URL, {"severity": "P1", "view": "overdue", "q": "nothing-matches"}
-        ).data
+        ).json()
         assert data["queue"]["count"] == 0
         assert len(data["teams"]) == 1
         assert data["teams"][0]["id"] == ENG_TEAM_ID
@@ -652,13 +690,15 @@ class TestActionItemDashboard:
         assert "Private team" not in str(data)
         assert "Infrastructure" not in str(data)
 
-    def test_pagination_is_stable_and_bounds_oversized_pages(self, dashboard):
+    def test_pagination_is_stable_and_bounds_oversized_pages(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         for _ in range(22):
             make_item(incident)
-        first = client.get(URL).data["queue"]
-        second = client.get(URL, {"page": 2}).data["queue"]
-        last = client.get(URL, {"page": 999}).data["queue"]
+        first = client.get(URL).json()["queue"]
+        second = client.get(URL, {"page": 2}).json()["queue"]
+        last = client.get(URL, {"page": 999}).json()["queue"]
         assert first["count"] == second["count"] == 22
         assert first["pages"] == 3
         assert len(first["results"]) == len(second["results"]) == 10
@@ -683,13 +723,17 @@ class TestActionItemDashboard:
             {"time_range": "1y"},
         ],
     )
-    def test_invalid_parameters(self, dashboard, params):
+    def test_invalid_parameters(
+        self, dashboard: tuple[APIClient, User, Incident], params: dict[str, Any]
+    ):
         client, _, _ = dashboard
         assert client.get(URL, params).status_code == 400
 
-    def test_empty_report_has_no_misleading_percentages(self, dashboard):
+    def test_empty_report_has_no_misleading_percentages(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, _ = dashboard
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["summary"]["open"] == 0
         assert data["summary"]["median_completion_days"] is None
         assert data["summary"]["on_time_percent"] is None
@@ -697,7 +741,7 @@ class TestActionItemDashboard:
         assert len(data["trend"]["buckets"]) == 1
 
     def test_no_target_is_not_on_time_and_impossible_dates_are_excluded(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, _, incident = dashboard
         make_item(
@@ -716,13 +760,15 @@ class TestActionItemDashboard:
             created_at=NOW,
             completed_at=NOW - timedelta(days=1),
         )
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["summary"]["completed_count"] == 1
         assert data["summary"]["on_time_percent"] is None
         assert data["summary"]["on_time_sample"] == 0
         assert sum(bucket["completed"] for bucket in data["trend"]["buckets"]) == 1
 
-    def test_freshness_reports_missing_and_stale_syncs(self, dashboard):
+    def test_freshness_reports_missing_and_stale_syncs(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, _ = dashboard
         Incident.objects.create(
             title="Old",
@@ -734,7 +780,7 @@ class TestActionItemDashboard:
             title="Never synced", severity="P1", linear_parent_issue_id="never"
         )
         Incident.objects.create(title="No Linear parent", severity="P1")
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["freshness"] == {
             "linked_incidents": 3,
             "unlinked_incidents": 1,
@@ -747,7 +793,7 @@ class TestActionItemDashboard:
         }
 
     def test_outside_window_syncs_are_not_failures_and_cached_followups_remain_visible(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         client, _, _ = dashboard
         cutoff = get_auto_refresh_cutoff(NOW)
@@ -777,7 +823,7 @@ class TestActionItemDashboard:
             old, priority=2, linear_due_date=NOW.date() - timedelta(days=1)
         )
 
-        data = client.get(URL, {"time_range": "7d", "view": "open"}).data
+        data = client.get(URL, {"time_range": "7d", "view": "open"}).json()
         freshness = data["freshness"]
         assert freshness["linked_incidents"] == 4
         assert freshness["outside_refresh_window_incidents"] == 2
@@ -787,7 +833,9 @@ class TestActionItemDashboard:
         assert data["summary"]["open"] == data["summary"]["overdue"] == 1
         assert [row["id"] for row in data["queue"]["results"]] == [item.id]
 
-    def test_outside_window_counts_respect_private_incident_visibility(self, dashboard):
+    def test_outside_window_counts_respect_private_incident_visibility(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, _ = dashboard
         private = Incident.objects.create(
             title="Private old incident",
@@ -798,7 +846,7 @@ class TestActionItemDashboard:
         Incident.objects.filter(pk=private.pk).update(
             created_at=NOW - timedelta(days=500)
         )
-        data = client.get(URL).data
+        data = client.get(URL).json()
         assert data["freshness"]["linked_incidents"] == 1
         assert data["freshness"]["outside_refresh_window_incidents"] == 0
 
@@ -808,7 +856,9 @@ class TestActionItemDashboard:
         assert client.get(URL).status_code in (401, 403)
 
     def test_get_is_read_only_and_has_constant_query_count(
-        self, dashboard, django_assert_num_queries
+        self,
+        dashboard: tuple[APIClient, User, Incident],
+        django_assert_num_queries: DjangoAssertNumQueries,
     ):
         client, user, incident = dashboard
         for _ in range(20):
@@ -825,7 +875,7 @@ class TestActionItemDashboard:
 @pytest.mark.django_db
 class TestDashboardSync:
     def test_sync_persists_linear_activity_and_clears_completion_on_reopen(
-        self, dashboard
+        self, dashboard: tuple[APIClient, User, Incident]
     ):
         _, _, incident = dashboard
         raw = {
@@ -874,7 +924,9 @@ class TestDashboardSync:
                 item.linear_team_name,
             ) == (INFRA_TEAM_ID, "INFRA", "Infrastructure")
 
-    def test_sync_copies_edited_and_cleared_linear_deadlines(self, dashboard):
+    def test_sync_copies_edited_and_cleared_linear_deadlines(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         _, _, incident = dashboard
         raw = {
             "id": "dated-issue",
@@ -924,7 +976,9 @@ class TestDashboardSync:
             assert item.deadline_source is None
             get_service.return_value.update_issue.assert_not_called()
 
-    def test_failed_sync_does_not_advance_freshness(self, dashboard):
+    def test_failed_sync_does_not_advance_freshness(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         _, _, incident = dashboard
         old_sync = NOW - timedelta(days=2)
         incident.action_items_last_synced_at = old_sync
@@ -936,7 +990,9 @@ class TestDashboardSync:
         assert stats.errors
         assert incident.action_items_last_synced_at == old_sync
 
-    def test_hourly_sweep_batches_due_incidents_within_six_months(self, dashboard):
+    def test_hourly_sweep_batches_due_incidents_within_six_months(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         _, _, recently_synced = dashboard
         old = Incident.objects.create(
             title="Old completed incident",
@@ -995,7 +1051,9 @@ class TestDashboardSync:
         recently_synced.refresh_from_db()
         assert recently_synced.action_items_last_synced_at == NOW
 
-    def test_hourly_sweep_preserves_missing_parent_and_continues(self, dashboard):
+    def test_hourly_sweep_preserves_missing_parent_and_continues(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         _, _, missing = dashboard
         old_sync = NOW - timedelta(days=2)
         Incident.objects.filter(pk=missing.pk).update(
@@ -1038,7 +1096,9 @@ class TestDashboardSync:
         assert later.action_items_last_synced_at == NOW
 
     @pytest.mark.parametrize("change", ["newer_sync", "relinked"])
-    def test_hourly_sweep_skips_a_snapshot_that_became_stale(self, dashboard, change):
+    def test_hourly_sweep_skips_a_snapshot_that_became_stale(
+        self, dashboard: tuple[APIClient, User, Incident], change: str
+    ):
         _, _, incident = dashboard
         old_sync = NOW - timedelta(days=2)
         Incident.objects.filter(pk=incident.pk).update(
@@ -1048,7 +1108,7 @@ class TestDashboardSync:
             title="Healthy sibling", severity="P4", linear_parent_issue_id="sibling"
         )
 
-        def fetch_stale_batch(parent_ids):
+        def fetch_stale_batch(parent_ids: list[str]):
             assert set(parent_ids) == {"parent", "sibling"}
             current = Incident.objects.get(pk=incident.pk)
             if change == "newer_sync":
@@ -1090,7 +1150,9 @@ class TestDashboardSync:
         )
         assert sibling.action_items_last_synced_at == NOW
 
-    def test_manual_sync_still_refreshes_incidents_outside_the_window(self, dashboard):
+    def test_manual_sync_still_refreshes_incidents_outside_the_window(
+        self, dashboard: tuple[APIClient, User, Incident]
+    ):
         client, _, incident = dashboard
         Incident.objects.filter(pk=incident.pk).update(
             created_at=NOW - timedelta(days=500),
@@ -1102,13 +1164,13 @@ class TestDashboardSync:
                 f"/api/incidents/{incident.incident_number}/sync-action-items/"
             )
         assert response.status_code == 200
-        assert response.data["success"]
-        assert not response.data["stats"]["skipped"]
+        assert response.json()["success"]
+        assert not response.json()["stats"]["skipped"]
         get_service.return_value.get_child_issues.assert_called_once_with("parent")
         incident.refresh_from_db()
         assert incident.action_items_last_synced_at == NOW
 
-    def test_sweep_disabled_without_linear(self, settings):
+    def test_sweep_disabled_without_linear(self, settings: Settings):
         settings.LINEAR = None
         with patch.object(LinearService, "get_child_issues_batch") as fetch:
             unwrap(refresh_action_item_dashboard)()

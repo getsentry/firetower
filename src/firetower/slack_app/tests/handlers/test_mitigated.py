@@ -1,9 +1,11 @@
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
+from django.contrib.auth.models import User
 
-from firetower.incidents.models import IncidentStatus, Tag, TagType
+from firetower.incidents.models import Incident, IncidentStatus, Tag, TagType
 from firetower.slack_app.handlers.mitigated import (
     _build_mitigated_modal,
     handle_mitigated_command,
@@ -14,20 +16,20 @@ from .conftest import CHANNEL_ID
 
 
 def _make_mitigated_view(
-    severity="P2",
-    captain="U_CAPTAIN",
-    title="Test Incident",
-    description="Things broke",
-    impact_summary="Users affected",
-    impact_type_tags=("Degraded Service",),
-    service_tier="T1",
-    affected_service_tags=("api-server",),
-    affected_region_tags=("us-east-1",),
+    severity: str = "P2",
+    captain: str | None = "U_CAPTAIN",
+    title: str = "Test Incident",
+    description: str = "Things broke",
+    impact_summary: str = "Users affected",
+    impact_type_tags: tuple[str, ...] = ("Degraded Service",),
+    service_tier: str | None = "T1",
+    affected_service_tags: tuple[str, ...] = ("api-server",),
+    affected_region_tags: tuple[str, ...] = ("us-east-1",),
 ):
-    def _options(values):
+    def _options(values: tuple[str, ...]):
         return [{"value": v} for v in values]
 
-    state_values: dict = {
+    state_values: dict[str, Any] = {
         "captain_block": {"captain_select": {"selected_user": captain}},
         "title_block": {"title": {"value": title}},
         "description_block": {"description": {"value": description}},
@@ -60,24 +62,24 @@ def _make_mitigated_view(
 
 
 @pytest.fixture
-def impact_type_tag(db):
+def impact_type_tag(db: None) -> Tag:
     return Tag.objects.create(name="Degraded Service", type=TagType.IMPACT_TYPE)
 
 
 @pytest.fixture
-def affected_service_tag(db):
+def affected_service_tag(db: None) -> Tag:
     return Tag.objects.create(name="api-server", type=TagType.AFFECTED_SERVICE)
 
 
 @pytest.fixture
-def affected_region_tag(db):
+def affected_region_tag(db: None) -> Tag:
     return Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
 
 
 @pytest.mark.django_db
 class TestMitigatedCommand:
     @patch("firetower.slack_app.bolt.get_bolt_app")
-    def test_opens_modal(self, mock_get_bolt_app, incident):
+    def test_opens_modal(self, mock_get_bolt_app: MagicMock, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID, "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -92,7 +94,7 @@ class TestMitigatedCommand:
         assert view["private_metadata"] == CHANNEL_ID
         assert incident.incident_number in view["title"]["text"]
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN", "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -107,7 +109,7 @@ class TestMitigatedCommand:
 
 @pytest.mark.django_db
 class TestMitigatedModal:
-    def test_contains_all_lifecycle_fields(self, incident):
+    def test_contains_all_lifecycle_fields(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         block_ids = [b["block_id"] for b in modal["blocks"] if "block_id" in b]
         for required in (
@@ -123,7 +125,7 @@ class TestMitigatedModal:
         ):
             assert required in block_ids
 
-    def test_all_blocks_required(self, incident):
+    def test_all_blocks_required(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         for required in (
@@ -137,17 +139,17 @@ class TestMitigatedModal:
         ):
             assert by_id[required].get("optional", False) is False
 
-    def test_service_tier_block_is_optional(self, incident):
+    def test_service_tier_block_is_optional(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         assert by_id["service_tier_block"].get("optional") is True
 
-    def test_description_block_is_optional(self, incident):
+    def test_description_block_is_optional(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         assert by_id["description_block"].get("optional") is True
 
-    def test_prefills_title_and_severity(self, incident):
+    def test_prefills_title_and_severity(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         assert by_id["title_block"]["element"]["initial_value"] == "Test Incident"
@@ -160,13 +162,13 @@ class TestMitigatedSubmission:
     @patch("firetower.slack_app.handlers.mitigated.get_or_create_user_from_slack_id")
     def test_transitions_to_mitigated(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -186,7 +188,7 @@ class TestMitigatedSubmission:
         msg = client.chat_postMessage.call_args[1]["text"]
         assert "Mitigated" in msg
 
-    def test_missing_affected_service_returns_error(self, incident):
+    def test_missing_affected_service_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -199,7 +201,7 @@ class TestMitigatedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "affected_service_block" in call_kwargs["errors"]
 
-    def test_missing_affected_region_returns_error(self, incident):
+    def test_missing_affected_region_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -212,7 +214,7 @@ class TestMitigatedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "affected_region_block" in call_kwargs["errors"]
 
-    def test_missing_captain_returns_error(self, incident):
+    def test_missing_captain_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -225,7 +227,7 @@ class TestMitigatedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "captain_block" in call_kwargs["errors"]
 
-    def test_missing_impact_type_returns_error(self, incident):
+    def test_missing_impact_type_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -242,13 +244,13 @@ class TestMitigatedSubmission:
     @patch("firetower.slack_app.handlers.mitigated.get_or_create_user_from_slack_id")
     def test_missing_service_tier_succeeds(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -267,13 +269,13 @@ class TestMitigatedSubmission:
     @patch("firetower.slack_app.handlers.mitigated.get_or_create_user_from_slack_id")
     def test_missing_description_succeeds(
         self,
-        mock_get_user,
-        mock_updated_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_updated_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -288,7 +290,7 @@ class TestMitigatedSubmission:
         assert incident.status == IncidentStatus.MITIGATED
         assert incident.description == ""
 
-    def test_missing_impact_summary_returns_error(self, incident):
+    def test_missing_impact_summary_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -305,13 +307,13 @@ class TestMitigatedSubmission:
     @patch("firetower.slack_app.handlers.mitigated.get_or_create_user_from_slack_id")
     def test_whitespace_only_description_succeeds(
         self,
-        mock_get_user,
-        mock_updated_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_updated_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -326,7 +328,7 @@ class TestMitigatedSubmission:
         assert incident.status == IncidentStatus.MITIGATED
         assert incident.description == ""
 
-    def test_whitespace_only_impact_summary_returns_error(self, incident):
+    def test_whitespace_only_impact_summary_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -340,7 +342,9 @@ class TestMitigatedSubmission:
         assert "impact_summary_block" in call_kwargs["errors"]
 
     @patch("firetower.slack_app.handlers.mitigated.get_or_create_user_from_slack_id")
-    def test_captain_resolution_failure(self, mock_get_user, incident):
+    def test_captain_resolution_failure(
+        self, mock_get_user: MagicMock, incident: Incident
+    ):
         mock_get_user.return_value = None
         ack = MagicMock()
         client = MagicMock()
@@ -358,7 +362,7 @@ class TestMitigatedSubmission:
 @pytest.mark.django_db
 class TestServiceRegistryBlock:
     @patch.object(settings, "SERVICE_REGISTRY_URL", "https://example.com/registry")
-    def test_service_registry_block_present_when_url_set(self, incident):
+    def test_service_registry_block_present_when_url_set(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         blocks = modal["blocks"]
         service_tier_idx = next(
@@ -375,7 +379,7 @@ class TestServiceRegistryBlock:
         assert affected_service_idx == service_tier_idx + 2
 
     @patch.object(settings, "SERVICE_REGISTRY_URL", None)
-    def test_no_service_registry_block_when_url_not_set(self, incident):
+    def test_no_service_registry_block_when_url_not_set(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         registry_blocks = [
             b
@@ -385,7 +389,7 @@ class TestServiceRegistryBlock:
         ]
         assert len(registry_blocks) == 0
 
-    def test_incident_page_hint_block_always_present(self, incident):
+    def test_incident_page_hint_block_always_present(self, incident: Incident):
         modal = _build_mitigated_modal(incident, CHANNEL_ID)
         hint_blocks = [
             b

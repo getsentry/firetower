@@ -1,8 +1,11 @@
 from django.db import migrations
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.migrations.state import StateApps
+from django.db.models import Model
 from encrypted_fields.fields import EncryptedFieldMixin
 
 
-def _encrypted_field_names(model) -> list[str]:
+def _encrypted_field_names(model: type[Model]) -> list[str]:
     """Return the names of any encrypted fields declared on ``model``."""
     return [
         field.name
@@ -11,7 +14,7 @@ def _encrypted_field_names(model) -> list[str]:
     ]
 
 
-def reencrypt(apps, schema_editor):
+def reencrypt(apps: StateApps, schema_editor: BaseDatabaseSchemaEditor) -> None:
     """Load and re-save every row of every model that has an encrypted field.
 
     Encrypted fields decrypt on read and encrypt on write, so a load/save

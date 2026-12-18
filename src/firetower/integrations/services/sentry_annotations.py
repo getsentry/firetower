@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from typing import Any
 
 import requests
 from django.conf import settings
@@ -51,7 +52,7 @@ class SentryAnnotationsService:
         start_timestamp: datetime,
         end_timestamp: datetime,
         tags: dict[str, str] | None = None,
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         """Create one range annotation. Raises on an API error so the caller can log it."""
         if not self.configured:
             logger.warning(
@@ -59,7 +60,7 @@ class SentryAnnotationsService:
             )
             return None
 
-        payload: dict = {
+        payload: dict[str, Any] = {
             "annotationType": "sentry_outage",
             "intervalType": "range",
             "title": title,

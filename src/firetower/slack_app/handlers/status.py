@@ -3,7 +3,7 @@ from typing import Any
 
 from django.conf import settings
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfileType, get_external_profile
 from firetower.incidents.models import IncidentStatus
 from firetower.integrations.services.slack import escape_slack_text
 from firetower.slack_app.handlers.utils import get_incident_from_channel
@@ -11,7 +11,9 @@ from firetower.slack_app.handlers.utils import get_incident_from_channel
 logger = logging.getLogger(__name__)
 
 
-def handle_status_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_status_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)
@@ -28,9 +30,7 @@ def handle_status_command(ack: Any, body: dict, command: dict, respond: Any) -> 
 
     captain = incident.captain
     if captain:
-        slack_profile = captain.external_profiles.filter(
-            type=ExternalProfileType.SLACK
-        ).first()
+        slack_profile = get_external_profile(captain, ExternalProfileType.SLACK)
         if slack_profile:
             ic_display = f"<@{slack_profile.external_id}>"
         else:

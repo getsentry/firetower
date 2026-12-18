@@ -14,6 +14,8 @@ from django.conf import settings
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
+from firetower.json_values import optional_str
+
 logger = logging.getLogger(__name__)
 
 
@@ -58,7 +60,7 @@ def is_slack_url(url: str) -> bool:
     try:
         host = urlparse(url).hostname or ""
         return host == "slack.com" or host.endswith(".slack.com")
-    except Exception:
+    except ValueError:
         return False
 
 
@@ -91,7 +93,7 @@ class SlackService:
 
     def get_user_profile_by_email(
         self, email: str, *, rate_limit_retry: SlackRateLimitRetry | None = None
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         """
         Get user profile information from Slack by email.
 
@@ -230,7 +232,7 @@ class SlackService:
                 name=name, is_private=is_private
             )
             channel = response.get("channel")
-            channel_id = channel.get("id") if channel else None
+            channel_id = optional_str(channel.get("id")) if channel else None
             if not channel_id:
                 return None
             logger.info(f"Created Slack channel {name} with ID {channel_id}")
@@ -367,7 +369,7 @@ class SlackService:
             return False
 
     def post_message(
-        self, channel_id: str, text: str, blocks: list[dict] | None = None
+        self, channel_id: str, text: str, blocks: list[dict[str, Any]] | None = None
     ) -> str | None:
         if not self.client:
             logger.warning("Cannot post message - Slack client not initialized")
@@ -378,7 +380,7 @@ class SlackService:
             response = self.client.chat_postMessage(
                 channel=channel_id, text=text, blocks=blocks
             )
-            return response.get("ts")
+            return optional_str(response.get("ts"))
         except SlackApiError as e:
             if e.response.get("error") == "is_archived":
                 logger.warning(
@@ -391,7 +393,7 @@ class SlackService:
                         response = self.client.chat_postMessage(
                             channel=channel_id, text=text, blocks=blocks
                         )
-                        return response.get("ts")
+                        return optional_str(response.get("ts"))
                     except SlackApiError as retry_error:
                         logger.error(
                             f"Error posting message after joining channel: {retry_error}",
@@ -471,7 +473,7 @@ class SlackService:
     def build_channel_url(self, channel_id: str) -> str:
         return f"https://{self.team_id}.slack.com/archives/{channel_id}"
 
-    def get_channel_info(self, channel_id: str) -> dict | None:
+    def get_channel_info(self, channel_id: str) -> dict[str, Any] | None:
         if not self.client:
             logger.warning("Cannot fetch channel info - Slack client not initialized")
             return None
@@ -498,7 +500,7 @@ class SlackService:
             )
             return None
 
-    def get_user_info(self, slack_user_id: str) -> dict | None:
+    def get_user_info(self, slack_user_id: str) -> dict[str, Any] | None:
         """
         Get user information from Slack by user ID.
 
@@ -544,7 +546,7 @@ class SlackService:
                 "is_bot": is_bot,
             }
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - callers treat a failed lookup as an unknown user
             logger.error(
                 f"Error fetching Slack user info: {e}",
                 extra={"slack_user_id": slack_user_id},
@@ -573,7 +575,7 @@ class SlackService:
                 break
             messages.extend(response.get("messages", []))
             metadata: dict[str, Any] = response.get("response_metadata") or {}
-            cursor = metadata.get("next_cursor") or None
+            cursor = optional_str(metadata.get("next_cursor")) or None
             if not response.get("has_more") or not cursor:
                 break
         return messages
@@ -625,7 +627,7 @@ class SlackService:
                 and not msg_dict.get("bot_id")
             )
             reply_metadata: dict[str, Any] = response.get("response_metadata") or {}
-            cursor = reply_metadata.get("next_cursor") or None
+            cursor = optional_str(reply_metadata.get("next_cursor")) or None
             if not response.get("has_more") or not cursor:
                 break
         return replies

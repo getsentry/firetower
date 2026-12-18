@@ -1,8 +1,10 @@
 from datetime import timedelta
+from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 from django.utils import timezone
+from pytest_django import Settings
 
 from firetower.incidents.models import (
     ActionItem,
@@ -17,7 +19,7 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def issue():
+def issue() -> dict[str, Any]:
     return {
         "id": "issue-1",
         "identifier": "ENG-1",
@@ -32,7 +34,7 @@ def issue():
 
 
 @pytest.fixture
-def service(settings, issue):
+def service(settings: Settings, issue: dict[str, Any]):
     settings.LINEAR = {
         "TEAM_ID": "incident-team",
         "ACTION_ITEM_LABEL_ID": "action-label",
@@ -47,7 +49,7 @@ def service(settings, issue):
 
 
 @pytest.fixture
-def incident():
+def incident() -> Incident:
     return Incident.objects.create(
         title="Incident",
         severity=IncidentSeverity.P2,
@@ -59,7 +61,11 @@ def incident():
 class TestActionItemLabels:
     @pytest.mark.parametrize("already_synced", [False, True])
     def test_labels_newly_adopted_and_cached_items(
-        self, incident, issue, service, already_synced
+        self,
+        incident: Incident,
+        issue: dict[str, Any],
+        service: MagicMock,
+        already_synced: bool,
     ):
         if already_synced:
             ActionItem.objects.create(
@@ -80,14 +86,21 @@ class TestActionItemLabels:
     @pytest.mark.parametrize("severity", IncidentSeverity.values)
     @pytest.mark.parametrize("status", ["Todo", "In Progress", "Done", "Canceled"])
     def test_labels_every_severity_and_action_status(
-        self, incident, issue, service, severity, status
+        self,
+        incident: Incident,
+        issue: dict[str, Any],
+        service: MagicMock,
+        severity: str,
+        status: str,
     ):
         incident.severity = severity
         issue["status"] = status
         sync_action_items_from_linear(incident, force=True)
         service.add_issue_label.assert_called_once_with("issue-1", "action-label")
 
-    def test_skips_already_labeled_items(self, incident, issue, service):
+    def test_skips_already_labeled_items(
+        self, incident: Incident, issue: dict[str, Any], service: MagicMock
+    ):
         issue["label_ids"].append("action-label")
         stats = sync_action_items_from_linear(incident, force=True)
         assert stats.created == 1
@@ -96,7 +109,11 @@ class TestActionItemLabels:
 
     @pytest.mark.parametrize("failure", [False, RuntimeError("Label update failed")])
     def test_label_failure_does_not_block_sync_or_other_items(
-        self, incident, issue, service, failure
+        self,
+        incident: Incident,
+        issue: dict[str, Any],
+        service: MagicMock,
+        failure: bool | RuntimeError,
     ):
         service.get_child_issues.return_value = [
             issue,
@@ -118,7 +135,9 @@ class TestActionItemLabels:
         assert stats.errors == []
         assert stats.updated == 2
 
-    def test_skips_labeling_without_configured_id(self, settings, incident, service):
+    def test_skips_labeling_without_configured_id(
+        self, settings: Settings, incident: Incident, service: MagicMock
+    ):
         settings.LINEAR.pop("ACTION_ITEM_LABEL_ID")
 
         stats = sync_action_items_from_linear(incident, force=True)
@@ -127,7 +146,9 @@ class TestActionItemLabels:
         assert stats.errors == []
         service.add_issue_label.assert_not_called()
 
-    def test_does_not_label_without_children(self, incident, service):
+    def test_does_not_label_without_children(
+        self, incident: Incident, service: MagicMock
+    ):
         service.get_child_issues.return_value = []
         sync_action_items_from_linear(incident, force=True)
         service.add_issue_label.assert_not_called()

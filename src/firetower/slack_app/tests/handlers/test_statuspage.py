@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +9,7 @@ import requests
 from firetower.incidents.models import (
     ExternalLink,
     ExternalLinkType,
+    Incident,
     TimelineEventSource,
     TimelineEventType,
 )
@@ -273,7 +275,7 @@ class TestBuildStatuspageModal:
 
 @pytest.mark.django_db
 class TestStatuspageCommand:
-    def test_opens_modal_for_new_post(self, incident):
+    def test_opens_modal_for_new_post(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID, "trigger_id": "T123"}
         command = {"command": "/ft"}
@@ -300,7 +302,7 @@ class TestStatuspageCommand:
             assert view["callback_id"] == "statuspage_modal"
             assert view["title"]["text"] == "New Statuspage Post"
 
-    def test_unconfigured_service_responds_error(self, incident):
+    def test_unconfigured_service_responds_error(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID, "trigger_id": "T123"}
         command = {"command": "/ft"}
@@ -315,7 +317,7 @@ class TestStatuspageCommand:
         ack.assert_called_once()
         assert "not configured" in respond.call_args[0][0]
 
-    def test_opens_modal_for_existing_post(self, incident):
+    def test_opens_modal_for_existing_post(self, incident: Incident):
         ExternalLink.objects.create(
             incident=incident,
             type=ExternalLinkType.STATUSPAGE,
@@ -360,7 +362,7 @@ class TestStatuspageCommand:
             view = mock_app.return_value.client.views_update.call_args[1]["view"]
             assert view["title"]["text"] == "Update Statuspage"
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN", "trigger_id": "T123"}
         command = {"command": "/ft"}
@@ -371,7 +373,7 @@ class TestStatuspageCommand:
         ack.assert_called_once()
         assert "Could not find" in respond.call_args[0][0]
 
-    def test_no_trigger_id(self, incident):
+    def test_no_trigger_id(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID}
         command = {"command": "/ft"}
@@ -388,14 +390,14 @@ class TestStatuspageSubmission:
     def _make_view(
         self,
         *,
-        status="investigating",
-        message="Looking into it",
-        title="Outage",
-        impact="major",
-        channel_id=CHANNEL_ID,
-        components=None,
+        status: str = "investigating",
+        message: str = "Looking into it",
+        title: str = "Outage",
+        impact: str = "major",
+        channel_id: str = CHANNEL_ID,
+        components: dict[str, str] | None = None,
     ):
-        values: dict = {
+        values: dict[str, Any] = {
             "status_block": {
                 "status_select": {
                     "selected_option": {"value": status},
@@ -426,7 +428,7 @@ class TestStatuspageSubmission:
             "private_metadata": json.dumps(metadata),
         }
 
-    def test_creates_new_statuspage_incident(self, incident):
+    def test_creates_new_statuspage_incident(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view()
@@ -482,7 +484,7 @@ class TestStatuspageSubmission:
         ids=["missing", "invalid"],
     )
     def test_invalid_create_timeline_metadata_still_reports_success(
-        self, incident, timeline_metadata
+        self, incident: Incident, timeline_metadata: dict[str, str]
     ):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
@@ -518,7 +520,7 @@ class TestStatuspageSubmission:
             for call in client.chat_postMessage.call_args_list
         )
 
-    def test_posts_to_both_incident_and_status_channels(self, incident):
+    def test_posts_to_both_incident_and_status_channels(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view()
@@ -544,7 +546,9 @@ class TestStatuspageSubmission:
         }
         assert posted_channels == {CHANNEL_ID, STATUS_CHANNEL_ID}
 
-    def test_posts_to_both_channels_when_invoked_from_status_channel(self, incident):
+    def test_posts_to_both_channels_when_invoked_from_status_channel(
+        self, incident: Incident
+    ):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view(channel_id=STATUS_CHANNEL_ID)
@@ -570,7 +574,7 @@ class TestStatuspageSubmission:
         }
         assert posted_channels == {CHANNEL_ID, STATUS_CHANNEL_ID}
 
-    def test_creates_with_components(self, incident):
+    def test_creates_with_components(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view(
@@ -608,7 +612,7 @@ class TestStatuspageSubmission:
             },
         }
 
-    def test_updates_existing_statuspage_incident(self, incident):
+    def test_updates_existing_statuspage_incident(self, incident: Incident):
         ExternalLink.objects.create(
             incident=incident,
             type=ExternalLinkType.STATUSPAGE,
@@ -691,7 +695,7 @@ class TestStatuspageSubmission:
         ids=["missing", "invalid"],
     )
     def test_incomplete_update_response_still_reports_success(
-        self, incident, incident_updates
+        self, incident: Incident, incident_updates: list[dict[str, str]]
     ):
         ExternalLink.objects.create(
             incident=incident,
@@ -727,7 +731,9 @@ class TestStatuspageSubmission:
             for call in client.chat_postMessage.call_args_list
         )
 
-    def test_resolving_existing_statuspage_cancels_followup_reminder(self, incident):
+    def test_resolving_existing_statuspage_cancels_followup_reminder(
+        self, incident: Incident
+    ):
         ExternalLink.objects.create(
             incident=incident,
             type=ExternalLinkType.STATUSPAGE,
@@ -783,7 +789,7 @@ class TestStatuspageSubmission:
             },
         }
 
-    def test_empty_message_returns_error(self, incident):
+    def test_empty_message_returns_error(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view(message="")
@@ -797,7 +803,7 @@ class TestStatuspageSubmission:
         )
         client.chat_postMessage.assert_not_called()
 
-    def test_unconfigured_service_responds_error(self, incident):
+    def test_unconfigured_service_responds_error(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view()
@@ -815,7 +821,7 @@ class TestStatuspageSubmission:
         client.chat_postMessage.assert_called_once()
         assert "not configured" in client.chat_postMessage.call_args[1]["text"]
 
-    def test_api_error_sends_failure_message(self, incident):
+    def test_api_error_sends_failure_message(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view()
@@ -840,7 +846,7 @@ class TestStatuspageSubmission:
         ).exists()
         assert incident.timeline_events.count() == 0
 
-    def test_no_incident_for_channel(self, db):
+    def test_no_incident_for_channel(self, db: None):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view(channel_id="C_NONEXISTENT")
@@ -859,7 +865,7 @@ class TestStatuspageSubmission:
         )
 
     def test_resolved_with_non_operational_components_pushes_warning_modal(
-        self, incident
+        self, incident: Incident
     ):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
@@ -907,7 +913,7 @@ class TestStatuspageSubmission:
 
         client.chat_postMessage.assert_not_called()
 
-    def test_rejects_empty_title(self, incident):
+    def test_rejects_empty_title(self, incident: Incident):
         ack = MagicMock()
         body = {"user": {"id": "U_SUBMITTER"}}
         view = self._make_view(title="")
@@ -920,7 +926,7 @@ class TestStatuspageSubmission:
             errors={"title_block": "Title is required."},
         )
 
-    def test_api_error_with_empty_user_id_skips_ephemeral(self, incident):
+    def test_api_error_with_empty_user_id_skips_ephemeral(self, incident: Incident):
         ack = MagicMock()
         body = {}
         view = self._make_view()
@@ -968,7 +974,9 @@ class TestExtractSubmissionData:
 
 
 class TestStatuspageResetAndResolve:
-    def _make_body(self, data: dict, user_id: str = "U_SUBMITTER") -> dict:
+    def _make_body(
+        self, data: dict[str, Any], user_id: str = "U_SUBMITTER"
+    ) -> dict[str, Any]:
         return {
             "user": {"id": user_id},
             "view": {
@@ -1041,7 +1049,9 @@ class TestStatuspageResetAndResolve:
 
 
 class TestStatuspageResolveAnyway:
-    def _make_body(self, data: dict, user_id: str = "U_SUBMITTER") -> dict:
+    def _make_body(
+        self, data: dict[str, Any], user_id: str = "U_SUBMITTER"
+    ) -> dict[str, Any]:
         return {
             "user": {"id": user_id},
             "view": {

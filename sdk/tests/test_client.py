@@ -18,21 +18,21 @@ def mock_jwt_interface():
 
 
 @pytest.fixture
-def client(mock_jwt_interface):
+def client(mock_jwt_interface: MagicMock) -> FiretowerClient:
     return FiretowerClient(service_account="test@example.iam.gserviceaccount.com")
 
 
 class TestFiretowerClientInit:
-    def test_creates_session_with_auth(self, mock_jwt_interface):
+    def test_creates_session_with_auth(self, mock_jwt_interface: MagicMock):
         client = FiretowerClient(service_account="test@example.iam.gserviceaccount.com")
         assert client.session.auth is not None
         mock_jwt_interface.assert_called_once_with("test@example.iam.gserviceaccount.com")
 
-    def test_default_base_url(self, mock_jwt_interface):
+    def test_default_base_url(self, mock_jwt_interface: MagicMock):
         client = FiretowerClient(service_account="test@example.iam.gserviceaccount.com")
         assert client.base_url == "https://firetower.getsentry.net"
 
-    def test_custom_base_url(self, mock_jwt_interface):
+    def test_custom_base_url(self, mock_jwt_interface: MagicMock):
         client = FiretowerClient(
             service_account="test@example.iam.gserviceaccount.com",
             base_url="https://custom.example.com/",
@@ -41,7 +41,7 @@ class TestFiretowerClientInit:
 
 
 class TestGetIncident:
-    def test_success(self, client):
+    def test_success(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000", "title": "Test"}
@@ -59,7 +59,7 @@ class TestGetIncident:
                 timeout=30,
             )
 
-    def test_not_found(self, client):
+    def test_not_found(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.status_code = 404
@@ -78,7 +78,7 @@ class TestGetIncident:
 
 
 class TestGetIncidentActionItems:
-    def test_success(self, client):
+    def test_success(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             action_items = [
                 {
@@ -105,7 +105,7 @@ class TestGetIncidentActionItems:
 
 
 class TestGetIncidentTimeline:
-    def test_success(self, client):
+    def test_success(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             events = [
                 {
@@ -131,7 +131,7 @@ class TestGetIncidentTimeline:
 
 
 class TestCreateIncident:
-    def test_success(self, client):
+    def test_success(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000"}
@@ -153,7 +153,7 @@ class TestCreateIncident:
             assert call_kwargs["json"]["captain"] == "captain@example.com"
             assert call_kwargs["json"]["reporter"] == "reporter@example.com"
 
-    def test_with_optional_fields(self, client):
+    def test_with_optional_fields(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000"}
@@ -162,7 +162,7 @@ class TestCreateIncident:
 
             client.create_incident(
                 title="Test Incident",
-                severity="P1",
+                severity=IncidentSeverity.P1,
                 captain_email="captain@example.com",
                 reporter_email="reporter@example.com",
                 description="Description",
@@ -177,7 +177,7 @@ class TestCreateIncident:
 
 
 class TestListIncidents:
-    def test_basic_list(self, client):
+    def test_basic_list(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -190,7 +190,7 @@ class TestListIncidents:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["params"] == {"page": 1}
 
-    def test_with_status_filter(self, client):
+    def test_with_status_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -204,7 +204,7 @@ class TestListIncidents:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["params"] == {"page": 2, "status": ["Active", "Mitigated"]}
 
-    def test_with_date_filters(self, client):
+    def test_with_date_filters(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -223,7 +223,7 @@ class TestListIncidents:
                 "created_before": "2024-12-31",
             }
 
-    def test_with_severity_filter(self, client):
+    def test_with_severity_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -235,7 +235,7 @@ class TestListIncidents:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["params"] == {"page": 2, "severity": ["P0", "P1"]}
 
-    def test_with_tag_filters(self, client):
+    def test_with_tag_filters(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -254,7 +254,7 @@ class TestListIncidents:
                 "root_cause": ["OOM"],
             }
 
-    def test_with_service_tier_filter(self, client):
+    def test_with_service_tier_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -269,7 +269,7 @@ class TestListIncidents:
                 "service_tier": ["T0", "T1"],
             }
 
-    def test_with_captain_filter(self, client):
+    def test_with_captain_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -284,7 +284,7 @@ class TestListIncidents:
                 "captain": ["captain@example.com"],
             }
 
-    def test_with_reporter_filter(self, client):
+    def test_with_reporter_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -299,7 +299,7 @@ class TestListIncidents:
                 "reporter": ["reporter@example.com", "other@example.com"],
             }
 
-    def test_with_participant_filter(self, client):
+    def test_with_participant_filter(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"results": [], "count": 0}
@@ -316,7 +316,7 @@ class TestListIncidents:
 
 
 class TestUpdateMethods:
-    def test_update_status(self, client):
+    def test_update_status(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000", "status": "Mitigated"}
@@ -328,7 +328,7 @@ class TestUpdateMethods:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["json"] == {"status": "Mitigated"}
 
-    def test_update_severity(self, client):
+    def test_update_severity(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000", "severity": "P0"}
@@ -340,7 +340,7 @@ class TestUpdateMethods:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["json"] == {"severity": "P0"}
 
-    def test_update_captain(self, client):
+    def test_update_captain(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000"}
@@ -352,7 +352,7 @@ class TestUpdateMethods:
             call_kwargs = mock_request.call_args[1]
             assert call_kwargs["json"] == {"captain": "newcaptain@example.com"}
 
-    def test_update_external_link(self, client):
+    def test_update_external_link(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000"}
@@ -366,7 +366,7 @@ class TestUpdateMethods:
                 "external_links": {"slack": "https://slack.com/archives/C123"}
             }
 
-    def test_update_incident_generic(self, client):
+    def test_update_incident_generic(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             mock_response = MagicMock()
             mock_response.json.return_value = {"id": "INC-2000"}
@@ -380,7 +380,7 @@ class TestUpdateMethods:
 
 
 class TestAppendDescription:
-    def test_append_to_existing(self, client):
+    def test_append_to_existing(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             get_response = MagicMock()
             get_response.json.return_value = {"id": "INC-2000", "description": "Original"}
@@ -397,7 +397,7 @@ class TestAppendDescription:
             patch_call = mock_request.call_args_list[1]
             assert patch_call[1]["json"] == {"description": "Original\n\nAppended text"}
 
-    def test_append_to_empty(self, client):
+    def test_append_to_empty(self, client: FiretowerClient):
         with patch.object(client.session, "request") as mock_request:
             get_response = MagicMock()
             get_response.json.return_value = {"id": "INC-2000", "description": None}

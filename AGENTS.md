@@ -1,4 +1,4 @@
-We use uv for backend stuff: uv run pytest, uv run manage.py runserver, etc. Backend dependencies are managed in pyproject.toml with uv.lock as the lockfile.
+We use uv for backend stuff: uv run --locked --group mcp pytest, uv run manage.py runserver, etc. Backend dependencies are managed in pyproject.toml with uv.lock as the lockfile.
 
 We use pnpm for frontend stuff: pnpm dev, pnpm test, pnpm run lint, pnpm run format, etc.
 

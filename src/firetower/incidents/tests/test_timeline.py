@@ -1,11 +1,14 @@
 from datetime import UTC, datetime
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import IntegrityError
+from pytest_django import Settings
 from rest_framework.test import APIClient
 
+from firetower.auth.models import require_user_profile
 from firetower.incidents.models import (
     ExternalLink,
     Incident,
@@ -32,7 +35,7 @@ from firetower.incidents.timeline.render import render_timeline_event
 
 
 @pytest.fixture
-def users(db):
+def users(db: None) -> tuple[User, User]:
     first = User.objects.create_user(
         username="first@example.com",
         email="first@example.com",
@@ -49,7 +52,7 @@ def users(db):
 
 
 @pytest.fixture
-def incident(users):
+def incident(users: tuple[User, User]) -> Incident:
     first, _ = users
     return Incident.objects.create(
         title="Original",
@@ -62,7 +65,7 @@ def incident(users):
 
 @pytest.mark.django_db
 class TestTimelineEventHelpers:
-    def test_every_internal_helper(self, incident, users):
+    def test_every_internal_helper(self, incident: Incident, users: tuple[User, User]):
         first, second = users
         occurred_at = datetime(2026, 8, 20, 15, tzinfo=UTC)
 
@@ -100,12 +103,14 @@ class TestTimelineEventHelpers:
         assert events[0].occurred_at == occurred_at
         assert all(event.occurred_at is not None for event in events)
 
-    def test_captain_helper_records_unassigned(self, incident, users):
+    def test_captain_helper_records_unassigned(
+        self, incident: Incident, users: tuple[User, User]
+    ):
         first, _ = users
         event = record_captain_changed(incident, first, None)
         assert event.payload == {"old": "First User", "new": None}
 
-    def test_statuspage_helpers(self, incident, users):
+    def test_statuspage_helpers(self, incident: Incident, users: tuple[User, User]):
         first, _ = users
         created_at = datetime(2026, 8, 20, 15, tzinfo=UTC)
         updated_at = datetime(2026, 8, 20, 16, tzinfo=UTC)
@@ -156,7 +161,13 @@ class TestTimelineEventHelpers:
 
 @pytest.mark.django_db
 class TestTimelinePersistence:
-    def _create(self, users, *, context=None, **overrides):
+    def _create(
+        self,
+        users: tuple[User, User],
+        *,
+        context: dict[str, object] | None = None,
+        **overrides: object,
+    ) -> Incident:
         first, _ = users
         data = {
             "title": "Created",
@@ -167,9 +178,13 @@ class TestTimelinePersistence:
         data.update(overrides)
         serializer = IncidentWriteSerializer(data=data, context=context or {})
         assert serializer.is_valid(), serializer.errors
-        return serializer.save()
+        incident = serializer.save()
+        assert isinstance(incident, Incident)
+        return incident
 
-    def test_create_records_event_when_hooks_disabled(self, users, settings):
+    def test_create_records_event_when_hooks_disabled(
+        self, users: tuple[User, User], settings: Settings
+    ):
         settings.HOOKS_ENABLED = False
         incident = self._create(users)
 
@@ -180,13 +195,17 @@ class TestTimelinePersistence:
         assert event.actor is None
 
     @patch("firetower.incidents.serializers.on_incident_created")
-    def test_create_skip_hooks_still_records_event(self, hook, users, settings):
+    def test_create_skip_hooks_still_records_event(
+        self, hook: MagicMock, users: tuple[User, User], settings: Settings
+    ):
         settings.HOOKS_ENABLED = True
         incident = self._create(users, context={"skip_hooks": True})
         assert incident.timeline_events.count() == 1
         hook.assert_not_called()
 
-    def test_create_uses_acting_user_before_request_user(self, users):
+    def test_create_uses_acting_user_before_request_user(
+        self, users: tuple[User, User]
+    ):
         first, second = users
         request = type("Request", (), {"user": first})()
         incident = self._create(
@@ -195,7 +214,9 @@ class TestTimelinePersistence:
         )
         assert incident.timeline_events.get().actor == second
 
-    def test_create_normalizes_anonymous_actor_and_uses_request(self, users):
+    def test_create_normalizes_anonymous_actor_and_uses_request(
+        self, users: tuple[User, User]
+    ):
         first, _ = users
         request = type("Request", (), {"user": first})()
         incident = self._create(
@@ -204,7 +225,9 @@ class TestTimelinePersistence:
         )
         assert incident.timeline_events.get().actor == first
 
-    def test_multi_field_update_records_shared_actor_and_time(self, incident, users):
+    def test_multi_field_update_records_shared_actor_and_time(
+        self, incident: Incident, users: tuple[User, User]
+    ):
         _, second = users
         serializer = IncidentWriteSerializer(
             incident,
@@ -238,7 +261,7 @@ class TestTimelinePersistence:
 
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_untracked_and_unchanged_updates_do_not_record_or_hook(
-        self, hook, incident, settings
+        self, hook: MagicMock, incident: Incident, settings: Settings
     ):
         settings.HOOKS_ENABLED = True
         serializer = IncidentWriteSerializer(
@@ -252,7 +275,9 @@ class TestTimelinePersistence:
         hook.assert_not_called()
 
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_update_skip_hooks_still_records(self, hook, incident, settings):
+    def test_update_skip_hooks_still_records(
+        self, hook: MagicMock, incident: Incident, settings: Settings
+    ):
         settings.HOOKS_ENABLED = True
         serializer = IncidentWriteSerializer(
             incident,
@@ -265,7 +290,7 @@ class TestTimelinePersistence:
         assert incident.timeline_events.count() == 1
         hook.assert_not_called()
 
-    def test_update_rereads_locked_row_before_snapshot(self, incident):
+    def test_update_rereads_locked_row_before_snapshot(self, incident: Incident):
         stale_instance = Incident.objects.get(pk=incident.pk)
         Incident.objects.filter(pk=incident.pk).update(status=IncidentStatus.MITIGATED)
         serializer = IncidentWriteSerializer(
@@ -283,7 +308,7 @@ class TestTimelinePersistence:
         "firetower.incidents.serializers.record_title_changed",
         side_effect=IntegrityError("timeline insert failed"),
     )
-    def test_update_event_failure_rolls_back_local_writes(self, _, incident):
+    def test_update_event_failure_rolls_back_local_writes(self, _, incident: Incident):
         serializer = IncidentWriteSerializer(
             incident,
             data={
@@ -309,7 +334,9 @@ class TestTimelinePersistence:
     @patch(
         "firetower.incidents.serializers.adopt_on_create_enabled", return_value=False
     )
-    def test_create_event_failure_rolls_back_incident_and_counter(self, _, __, users):
+    def test_create_event_failure_rolls_back_incident_and_counter(
+        self, _, __, users: tuple[User, User]
+    ):
         IncidentCounter.objects.update_or_create(pk=1, defaults={"next_id": 2500})
         first, _ = users
         serializer = IncidentWriteSerializer(
@@ -328,7 +355,7 @@ class TestTimelinePersistence:
         assert Incident.objects.count() == 0
         assert IncidentCounter.objects.get(pk=1).next_id == 2500
 
-    def test_direct_orm_writes_do_not_record_events(self, incident):
+    def test_direct_orm_writes_do_not_record_events(self, incident: Incident):
         incident.title = "Direct update"
         incident.save()
         assert incident.timeline_events.count() == 0
@@ -393,7 +420,9 @@ class TestTimelineRenderer:
             ),
         ],
     )
-    def test_renders_every_declared_event_type(self, event_type, payload, expected):
+    def test_renders_every_declared_event_type(
+        self, event_type: TimelineEventType, payload: dict[str, Any], expected: str
+    ):
         event = TimelineEvent(event_type=event_type, payload=payload)
         assert render_timeline_event(event) == expected
 
@@ -427,10 +456,10 @@ class TestTimelineEventAPI:
             first_name="Timeline",
             last_name="Captain",
         )
-        self.captain.userprofile.avatar_url = "https://example.com/avatar.png"
-        self.captain.userprofile.save()
+        require_user_profile(self.captain).avatar_url = "https://example.com/avatar.png"
+        require_user_profile(self.captain).save()
 
-    def _incident(self, **overrides):
+    def _incident(self, **overrides: bool | User):
         values = {
             "title": "Timeline incident",
             "severity": IncidentSeverity.P1,
@@ -439,7 +468,7 @@ class TestTimelineEventAPI:
         values.update(overrides)
         return Incident.objects.create(**values)
 
-    def _url(self, incident):
+    def _url(self, incident: Incident):
         return f"/api/ui/incidents/{incident.incident_number}/timeline-events/"
 
     def test_authenticated_api_request_is_creation_actor(self):
@@ -480,24 +509,24 @@ class TestTimelineEventAPI:
         response = self.client.get(self._url(incident))
 
         assert response.status_code == 200
-        assert isinstance(response.data, list)
-        assert [item["event_type"] for item in response.data] == [
+        assert isinstance(response.json(), list)
+        assert [item["event_type"] for item in response.json()] == [
             "incident_created",
             "status_changed",
         ]
-        assert response.data[0]["actor"] is None
-        assert response.data[1]["actor"] == {
+        assert response.json()[0]["actor"] is None
+        assert response.json()[1]["actor"] == {
             "email": "captain@example.com",
             "name": "Timeline Captain",
             "avatar_url": "https://example.com/avatar.png",
         }
-        assert response.data[1]["summary"] == "Status changed: Active → Mitigated"
-        assert response.data[1]["payload"] == {
+        assert response.json()[1]["summary"] == "Status changed: Active → Mitigated"
+        assert response.json()[1]["payload"] == {
             "old": "Active",
             "new": "Mitigated",
         }
-        assert response.data[1]["link_url"] == ""
-        assert response.data[1]["external_id"] == ""
+        assert response.json()[1]["link_url"] == ""
+        assert response.json()[1]["external_id"] == ""
 
     def test_service_api_returns_timeline_events(self):
         incident = self._incident()
@@ -509,15 +538,17 @@ class TestTimelineEventAPI:
         )
 
         assert response.status_code == 200
-        assert [event["event_type"] for event in response.data] == ["incident_created"]
+        assert [event["event_type"] for event in response.json()] == [
+            "incident_created"
+        ]
 
     def test_empty_and_read_only(self):
         incident = self._incident()
         self.client.force_authenticate(self.reader)
-        assert self.client.get(self._url(incident)).data == []
+        assert self.client.get(self._url(incident)).json() == []
         assert self.client.post(self._url(incident), {}).status_code == 405
 
-    def test_nonexistent_incident_returns_404(self, settings):
+    def test_nonexistent_incident_returns_404(self, settings: Settings):
         self.client.force_authenticate(self.reader)
         response = self.client.get(
             f"/api/ui/incidents/{settings.PROJECT_KEY}-99999/timeline-events/"
@@ -525,7 +556,7 @@ class TestTimelineEventAPI:
         assert response.status_code == 404
 
     @pytest.mark.parametrize("role", ["captain", "reporter", "participant"])
-    def test_authorized_private_roles_can_read(self, role):
+    def test_authorized_private_roles_can_read(self, role: str):
         kwargs = {"is_private": True}
         if role == "captain":
             kwargs["captain"] = self.reader
@@ -539,7 +570,7 @@ class TestTimelineEventAPI:
         self.client.force_authenticate(self.reader)
         response = self.client.get(self._url(incident))
         assert response.status_code == 200
-        assert len(response.data) == 1
+        assert len(response.json()) == 1
 
     @patch(
         "firetower.incidents.views.sync_incident_participants_from_slack",
@@ -553,11 +584,11 @@ class TestTimelineEventAPI:
         assert response.status_code == 404
 
     @patch("firetower.incidents.views.sync_incident_participants_from_slack")
-    def test_private_slack_member_fallback_sync(self, sync):
+    def test_private_slack_member_fallback_sync(self, sync: MagicMock):
         incident = self._incident(is_private=True)
         record_incident_created(incident, severity="P1")
 
-        def add_reader(inc, force=False):
+        def add_reader(inc: Incident, force: bool = False):
             assert force is True
             inc.participants.add(self.reader)
             return ParticipantsSyncStats(added=1)
@@ -566,7 +597,7 @@ class TestTimelineEventAPI:
         self.client.force_authenticate(self.reader)
         response = self.client.get(self._url(incident))
         assert response.status_code == 200
-        assert len(response.data) == 1
+        assert len(response.json()) == 1
 
     @patch(
         "firetower.incidents.views.sync_incident_participants_from_slack",
@@ -582,6 +613,6 @@ class TestTimelineEventAPI:
         Incident.objects.filter(pk=incident.pk).update(is_private=False)
         response = self.client.get(self._url(incident))
         assert response.status_code == 200
-        assert [item["summary"] for item in response.data] == [
+        assert [item["summary"] for item in response.json()] == [
             "Title changed: Secret title → Private-period title"
         ]

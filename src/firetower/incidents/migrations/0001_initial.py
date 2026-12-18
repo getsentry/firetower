@@ -83,7 +83,7 @@ class Migration(migrations.Migration):
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 (
                     "captain",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated] - null is a literal; ty picks the fallback overload because settings.AUTH_USER_MODEL is Any
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,
@@ -101,7 +101,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "reporter",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated] - null is a literal; ty picks the fallback overload because settings.AUTH_USER_MODEL is Any
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from logging import debug, warning
 from typing import TypedDict, Unpack
 
@@ -14,11 +15,11 @@ class MigrationSignalArgs(TypedDict):
 
 
 def log_datadog_event(
-    title: str, text: str = "", alert_type: str = "info", tags: list[str] = []
+    title: str, text: str = "", alert_type: str = "info", tags: Sequence[str] = ()
 ) -> None:
     if not env_is_dev():
         try:
-            final_tags = tags + ["source:firetower"]
+            final_tags = [*tags, "source:firetower"]
             result = Event.create(
                 True,
                 title=title,

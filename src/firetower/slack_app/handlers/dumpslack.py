@@ -17,6 +17,7 @@ from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.integrations.services.genai import GenAIService, parse_key_timestamps
 from firetower.integrations.services.notion import NotionService, extract_notion_page_id
 from firetower.integrations.services.slack import SlackService, is_slack_url
+from firetower.json_values import optional_str
 from firetower.slack_app.handlers.utils import get_incident_from_channel
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,10 @@ _PRIVATE_INCIDENT_PM_MESSAGE = (
 
 
 def _is_archived_channel_error(exc: Exception) -> bool:
-    return isinstance(exc, SlackApiError) and exc.response.get("error") == "is_archived"
+    return (
+        isinstance(exc, SlackApiError)
+        and optional_str(exc.response.get("error")) == "is_archived"
+    )
 
 
 def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
@@ -109,8 +113,10 @@ def _trigger_slack_dump(client: Any, channel_id: str, incident: Any) -> None:
                 severity=incident.severity,
                 captain_email=captain_email,
             )
-            page_id = page["id"]
-            page_url = page["url"]
+            created_id, created_url = page["id"], page["url"]
+            if not isinstance(created_id, str) or not isinstance(created_url, str):
+                raise ValueError("Notion page response is missing id or url")
+            page_id, page_url = created_id, created_url
             # Re-acquire lock before saving to detect concurrent callers that
             # also saw url="" and raced to create a page. The loser exits here;
             # the winner's URL and apply_template call stand.
@@ -441,7 +447,7 @@ def _get_channel_messages(
     return content
 
 
-def _extract_image_urls(msg: dict[str, Any]) -> list[dict[str, str]]:
+def _extract_image_urls(msg: dict[str, Any]) -> list[dict[str, Any]]:
     items = []
     for attachment in msg.get("attachments", []):
         image_url = attachment.get("image_url")

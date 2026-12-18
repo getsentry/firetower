@@ -1,7 +1,7 @@
 import hashlib
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
@@ -25,6 +25,7 @@ from firetower.incidents.models import (
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.incidents.services import sync_incident_participants_from_slack
 from firetower.integrations.services import SlackService
+from firetower.json_values import optional_str
 from firetower.slack_app.handlers.utils import (
     _DEFAULT_SEVERITY,
     _resolve_tag_values,
@@ -41,7 +42,9 @@ def _backfill_schedule_name(channel_id: str) -> str:
     return f"automatic_backfill_{channel_id}"
 
 
-def schedule_backfill(channel_id: str, slack_user_id: str, form: dict) -> bool:
+def schedule_backfill(
+    channel_id: str, slack_user_id: str, form: dict[str, Any]
+) -> bool:
     try:
         Schedule.objects.get_or_create(
             name=_backfill_schedule_name(channel_id),
@@ -69,7 +72,7 @@ def schedule_backfill(channel_id: str, slack_user_id: str, form: dict) -> bool:
     return True
 
 
-def retry_backfill(channel_id: str, slack_user_id: str, form: dict) -> None:
+def retry_backfill(channel_id: str, slack_user_id: str, form: dict[str, Any]) -> None:
     schedule = Schedule.objects.filter(name=_backfill_schedule_name(channel_id))
     if not schedule.exists():
         return
@@ -122,7 +125,7 @@ class BackfillError(Exception):
 
 
 @contextmanager
-def _lock_channel(channel_id: str) -> Iterator[None]:
+def _lock_channel(channel_id: str) -> Generator[None]:
     """Serialize manual and automatic backfills, including across bot replicas.
 
     Use a session lock rather than a transaction lock because incident id
@@ -149,14 +152,14 @@ def _lock_channel(channel_id: str) -> Iterator[None]:
 def _parse_channel_id_from_args(args: str) -> str | None:
     match = re.search(r"<#(C[A-Z0-9]+)\|", args)
     if match:
-        return match.group(1)
+        return optional_str(match.group(1))
     match = re.search(r"(C[A-Z0-9]+)", args)
     if match:
-        return match.group(1)
+        return optional_str(match.group(1))
     return None
 
 
-def _build_backfill_modal(channel_id: str, user_id: str = "") -> dict:
+def _build_backfill_modal(channel_id: str, user_id: str = "") -> dict[str, Any]:
     return {
         "type": "modal",
         "callback_id": "backfill_incident_modal",
@@ -261,7 +264,9 @@ def _setup_channel_for_incident(
         )
 
 
-def handle_backfill_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_backfill_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
 
     raw_text = (body.get("text") or "").strip()
@@ -324,7 +329,9 @@ def handle_backfill_command(ack: Any, body: dict, command: dict, respond: Any) -
     )
 
 
-def handle_backfill_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
+def handle_backfill_submission(
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
+) -> None:
     form = parse_incident_form_values(view)
 
     if not form["title"]:
@@ -373,7 +380,7 @@ def handle_backfill_submission(ack: Any, body: dict, view: dict, client: Any) ->
 
 
 def record_backfill(
-    channel_id: str, slack_user_id: str, form: dict
+    channel_id: str, slack_user_id: str, form: dict[str, Any]
 ) -> tuple[Incident, bool]:
     """Record an existing Slack channel without replaying incident creation hooks."""
     with _lock_channel(channel_id):
@@ -390,7 +397,9 @@ def record_backfill(
         return _create_backfill(channel_id, slack_user_id, form), True
 
 
-def _create_backfill(channel_id: str, slack_user_id: str, form: dict) -> Incident:
+def _create_backfill(
+    channel_id: str, slack_user_id: str, form: dict[str, Any]
+) -> Incident:
     user = get_or_create_user_from_slack_id(slack_user_id)
     if not user:
         raise BackfillError(
@@ -443,6 +452,8 @@ def _create_backfill(channel_id: str, slack_user_id: str, form: dict) -> Inciden
         )
 
     incident = serializer.save()
+    if not isinstance(incident, Incident):
+        raise TypeError("IncidentWriteSerializer.save returned a non-Incident")
 
     # Backfill uses skip_hooks=True, so the populate path never runs via the
     # hook. Populate the adopted Linear parent here so backfilled incidents get

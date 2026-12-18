@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfileType, get_external_profile
 from firetower.auth.services import get_or_create_user_from_slack_id
 from firetower.incidents.models import ExternalLinkType, Incident, IncidentSeverity
 from firetower.incidents.serializers import IncidentWriteSerializer
@@ -14,7 +14,7 @@ from firetower.slack_app.handlers.utils import (
 logger = logging.getLogger(__name__)
 
 
-def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict:
+def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict[str, Any]:
     severity_options = [
         {
             "text": {"type": "plain_text", "text": sev.label},
@@ -110,9 +110,9 @@ def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict:
         "placeholder": {"type": "plain_text", "text": "Select incident captain"},
     }
     if incident.captain:
-        slack_profile = incident.captain.external_profiles.filter(
-            type=ExternalProfileType.SLACK
-        ).first()
+        slack_profile = get_external_profile(
+            incident.captain, ExternalProfileType.SLACK
+        )
         if slack_profile:
             captain_element["initial_user"] = slack_profile.external_id
 
@@ -235,7 +235,9 @@ def _build_update_incident_modal(incident: Incident, channel_id: str) -> dict:
     }
 
 
-def handle_update_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_update_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)
@@ -257,7 +259,7 @@ def handle_update_command(ack: Any, body: dict, command: dict, respond: Any) -> 
 
 
 def handle_update_incident_submission(
-    ack: Any, body: dict, view: dict, client: Any
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
 ) -> None:
     # Parse without resolving tags so validation touches no DB before ack().
     form = parse_incident_form_values(view, resolve_tags=False)

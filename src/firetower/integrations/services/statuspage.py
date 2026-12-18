@@ -122,15 +122,14 @@ class StatuspageService:
         impact: str = "major",
         components: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "incident": {
-                "name": title,
-                "status": status,
-                "body": message,
-                "impact": impact,
-                "deliver_notifications": True,
-            }
+        incident: dict[str, Any] = {
+            "name": title,
+            "status": status,
+            "body": message,
+            "impact": impact,
+            "deliver_notifications": True,
         }
+        payload: dict[str, Any] = {"incident": incident}
         if components:
             # component_ids and components must be in the same payload or Statuspage
             # treats them as separate actions and suppresses one webhook.
@@ -140,8 +139,8 @@ class StatuspageService:
             affected_ids = [
                 cid for cid, status in components.items() if status != "operational"
             ]
-            payload["incident"]["component_ids"] = affected_ids
-            payload["incident"]["components"] = components
+            incident["component_ids"] = affected_ids
+            incident["components"] = components
 
         response = requests.post(
             self._api_url("incidents"),

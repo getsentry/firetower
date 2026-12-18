@@ -1,7 +1,9 @@
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
+from pytest_django import Settings
 
 from firetower.incidents.tasks.action_items import (
     MISFILED_ACTION_ITEM_REMINDER_MARKER,
@@ -18,7 +20,7 @@ ISSUE = {
 
 
 @pytest.fixture
-def service(settings):
+def service(settings: Settings):
     settings.PROJECT_KEY = "INC"
     settings.LINEAR = LINEAR
     service = MagicMock()
@@ -30,7 +32,7 @@ def service(settings):
         yield service
 
 
-def test_mentions_creator_and_explains_move(service):
+def test_mentions_creator_and_explains_move(service: MagicMock):
     _remind_misfiled_action_item_creators(LINEAR)
 
     service.get_misfiled_action_items.assert_called_once_with(
@@ -47,7 +49,9 @@ def test_mentions_creator_and_explains_move(service):
 
 
 @pytest.mark.parametrize("issues", [[], [ISSUE]])
-def test_logs_candidate_count(service, caplog, issues):
+def test_logs_candidate_count(
+    service: MagicMock, caplog: pytest.LogCaptureFixture, issues: list[dict[str, Any]]
+):
     service.get_misfiled_action_items.return_value = issues
 
     with caplog.at_level("INFO", logger="firetower.incidents.tasks.action_items"):
@@ -60,7 +64,9 @@ def test_logs_candidate_count(service, caplog, issues):
 
 
 @pytest.mark.parametrize("success", [True, False])
-def test_logs_posted_reminder_only_on_success(service, caplog, success):
+def test_logs_posted_reminder_only_on_success(
+    service: MagicMock, caplog: pytest.LogCaptureFixture, success: bool
+):
     service.create_comment.return_value = success
 
     with caplog.at_level("INFO", logger="firetower.incidents.tasks.action_items"):
@@ -69,7 +75,7 @@ def test_logs_posted_reminder_only_on_success(service, caplog, success):
     assert ("Posted team reminder for action item issue-1" in caplog.text) is success
 
 
-def test_skips_issues_with_existing_reminder_on_later_runs(service):
+def test_skips_issues_with_existing_reminder_on_later_runs(service: MagicMock):
     service.get_misfiled_action_items.side_effect = [[ISSUE], []]
 
     _remind_misfiled_action_item_creators(LINEAR)
@@ -78,7 +84,7 @@ def test_skips_issues_with_existing_reminder_on_later_runs(service):
     service.create_comment.assert_called_once()
 
 
-def test_comment_id_is_stable_across_retries(service):
+def test_comment_id_is_stable_across_retries(service: MagicMock):
     service.create_comment.side_effect = [TimeoutError("response lost"), True]
 
     _remind_misfiled_action_item_creators(LINEAR)
@@ -89,7 +95,7 @@ def test_comment_id_is_stable_across_retries(service):
     assert calls[0].kwargs["comment_id"] == calls[1].kwargs["comment_id"]
 
 
-def test_comment_ids_differ_between_issues(service):
+def test_comment_ids_differ_between_issues(service: MagicMock):
     service.get_misfiled_action_items.return_value = [
         ISSUE,
         {**ISSUE, "id": "issue-2", "identifier": "INC-2509"},
@@ -101,7 +107,7 @@ def test_comment_ids_differ_between_issues(service):
     assert calls[0].kwargs["comment_id"] != calls[1].kwargs["comment_id"]
 
 
-def test_handles_missing_creator(service):
+def test_handles_missing_creator(service: MagicMock):
     service.get_misfiled_action_items.return_value = [{**ISSUE, "creator": None}]
 
     _remind_misfiled_action_item_creators(LINEAR)
@@ -112,7 +118,7 @@ def test_handles_missing_creator(service):
 
 
 @pytest.mark.parametrize("config", [{}, {"TEAM_ID": ""}])
-def test_skips_when_team_is_not_configured(service, config):
+def test_skips_when_team_is_not_configured(service: MagicMock, config: dict[str, str]):
     _remind_misfiled_action_item_creators({**config, "SYNC_IDENTIFIERS": True})
 
     service.get_misfiled_action_items.assert_not_called()
@@ -120,7 +126,9 @@ def test_skips_when_team_is_not_configured(service, config):
 
 
 @pytest.mark.parametrize("config", [{}, {"SYNC_IDENTIFIERS": False}])
-def test_skips_when_identifier_sync_is_disabled(service, config):
+def test_skips_when_identifier_sync_is_disabled(
+    service: MagicMock, config: dict[str, bool]
+):
     with patch("firetower.incidents.tasks.action_items.LinearService") as client:
         _remind_misfiled_action_item_creators({"TEAM_ID": "incident-team", **config})
 
@@ -130,7 +138,9 @@ def test_skips_when_identifier_sync_is_disabled(service, config):
 
 
 @pytest.mark.parametrize("failure", [None, RuntimeError("Linear unavailable")])
-def test_does_not_post_when_lookup_fails(service, failure, caplog):
+def test_does_not_post_when_lookup_fails(
+    service: MagicMock, failure: RuntimeError | None, caplog: pytest.LogCaptureFixture
+):
     if isinstance(failure, Exception):
         service.get_misfiled_action_items.side_effect = failure
     else:
@@ -145,7 +155,9 @@ def test_does_not_post_when_lookup_fails(service, failure, caplog):
 
 
 @pytest.mark.parametrize("failure", [False, RuntimeError("Linear unavailable")])
-def test_continues_after_a_comment_failure(service, failure, caplog):
+def test_continues_after_a_comment_failure(
+    service: MagicMock, failure: bool | RuntimeError, caplog: pytest.LogCaptureFixture
+):
     service.get_misfiled_action_items.return_value = [
         ISSUE,
         {**ISSUE, "id": "issue-2", "identifier": "INC-2509"},
@@ -169,7 +181,9 @@ def test_continues_after_a_comment_failure(service, failure, caplog):
         {**ISSUE, "creator": {"displayName": "Leander Rodrigues"}},
     ],
 )
-def test_continues_after_malformed_issue_data(service, malformed):
+def test_continues_after_malformed_issue_data(
+    service: MagicMock, malformed: dict[str, Any] | None
+):
     service.get_misfiled_action_items.return_value = [malformed, ISSUE]
 
     _remind_misfiled_action_item_creators(LINEAR)
@@ -178,7 +192,7 @@ def test_continues_after_malformed_issue_data(service, malformed):
     assert service.create_comment.call_args.args[0] == ISSUE["id"]
 
 
-def test_initialization_failure_does_not_escape(service):
+def test_initialization_failure_does_not_escape(service: MagicMock):
     with patch(
         "firetower.incidents.tasks.action_items.LinearService",
         side_effect=RuntimeError("initialization failed"),
@@ -188,7 +202,9 @@ def test_initialization_failure_does_not_escape(service):
     service.create_comment.assert_not_called()
 
 
-def test_malformed_issue_does_not_block_slo_sweep(service, settings):
+def test_malformed_issue_does_not_block_slo_sweep(
+    service: MagicMock, settings: Settings
+):
     settings.LINEAR = {**LINEAR, "ACTION_ITEM_NAG_COMMENT_HIGH_PRIORITY": "SLO nag"}
     service.get_misfiled_action_items.return_value = [
         {**ISSUE, "creator": {"id": "creator-id"}}
@@ -209,7 +225,7 @@ def test_malformed_issue_does_not_block_slo_sweep(service, settings):
     service.create_comment.assert_not_called()
 
 
-def test_uses_configured_incident_team_key(service, settings):
+def test_uses_configured_incident_team_key(service: MagicMock, settings: Settings):
     settings.PROJECT_KEY = "TESTINC"
 
     _remind_misfiled_action_item_creators(LINEAR)
@@ -217,7 +233,7 @@ def test_uses_configured_incident_team_key(service, settings):
     assert "created in the TESTINC team" in service.create_comment.call_args.args[1]
 
 
-def test_cron_sweeps_even_without_slo_nag_configuration(service):
+def test_cron_sweeps_even_without_slo_nag_configuration(service: MagicMock):
     send_action_item_reminder()
 
     service.create_comment.assert_called_once()

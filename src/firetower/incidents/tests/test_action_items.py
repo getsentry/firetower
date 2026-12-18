@@ -1,10 +1,11 @@
-from datetime import timedelta
-from unittest.mock import patch
+from datetime import datetime, timedelta
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
+from pytest_django import Settings
 from rest_framework.test import APIClient
 
 from firetower.auth.models import ExternalProfile, ExternalProfileType, UserProfile
@@ -31,17 +32,17 @@ from firetower.integrations.services.linear import LinearService
 
 
 def _make_linear_issue(
-    id="issue-1",
-    identifier="ENG-123",
-    title="Fix the bug",
-    url="https://linear.app/team/issue/ENG-123",
-    status="Todo",
-    relation_type="child",
-    assignee_email=None,
-    assignee_linear_id=None,
-    priority=0,
-    created_at=None,
-    sla_breaches_at=None,
+    id: str = "issue-1",
+    identifier: str = "ENG-123",
+    title: str = "Fix the bug",
+    url: str = "https://linear.app/team/issue/ENG-123",
+    status: str = "Todo",
+    relation_type: str = "child",
+    assignee_email: str | None = None,
+    assignee_linear_id: str | None = None,
+    priority: int = 0,
+    created_at: datetime | None = None,
+    sla_breaches_at: datetime | None = None,
 ):
     return {
         "id": id,
@@ -60,7 +61,9 @@ def _make_linear_issue(
 
 @pytest.mark.django_db
 class TestSyncActionItemsFromLinear:
-    def _make_incident(self, **kwargs):
+    def _make_incident(
+        self, **kwargs: IncidentSeverity | str | datetime | IncidentStatus | User
+    ):
         defaults = {
             "title": "Test Incident",
             "status": IncidentStatus.ACTIVE,
@@ -128,7 +131,7 @@ class TestSyncActionItemsFromLinear:
         [(1, 14), (2, 14), (3, 28)],
     )
     def test_sets_sla_start_and_breach_during_first_sync(
-        self, settings, priority, slo_days
+        self, settings: Settings, priority: int, slo_days: int
     ):
         settings.LINEAR = {
             "ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14,
@@ -161,7 +164,7 @@ class TestSyncActionItemsFromLinear:
             sla_type="all",
         )
 
-    def test_does_not_replace_existing_sla(self, settings):
+    def test_does_not_replace_existing_sla(self, settings: Settings):
         settings.LINEAR = {"ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14}
         incident = self._make_incident()
         children = [
@@ -187,7 +190,9 @@ class TestSyncActionItemsFromLinear:
         ("priority", "status"),
         [(4, "Todo"), (1, "Done"), (1, "Canceled")],
     )
-    def test_does_not_set_sla_for_ineligible_item(self, settings, priority, status):
+    def test_does_not_set_sla_for_ineligible_item(
+        self, settings: Settings, priority: int, status: str
+    ):
         settings.LINEAR = {"ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14}
         incident = self._make_incident()
         children = [
@@ -209,7 +214,7 @@ class TestSyncActionItemsFromLinear:
 
         mock_service.update_issue.assert_not_called()
 
-    def test_does_not_set_sla_for_lower_severity_incident(self, settings):
+    def test_does_not_set_sla_for_lower_severity_incident(self, settings: Settings):
         settings.LINEAR = {"ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14}
         incident = self._make_incident(severity=IncidentSeverity.P2)
         children = [
@@ -230,7 +235,7 @@ class TestSyncActionItemsFromLinear:
 
         mock_service.update_issue.assert_not_called()
 
-    def test_sla_failure_does_not_block_sync(self, settings):
+    def test_sla_failure_does_not_block_sync(self, settings: Settings):
         settings.LINEAR = {"ACTION_ITEM_SLO_DAYS_HIGH_PRIORITY": 14}
         incident = self._make_incident()
         children = [
@@ -447,7 +452,7 @@ class TestSyncActionItemsFromLinear:
             )
             assert profile.external_id == "linear-user-456"
 
-    def test_backfill_creates_parent_and_syncs(self, settings):
+    def test_backfill_creates_parent_and_syncs(self, settings: Settings):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         incident = Incident.objects.create(
             title="Test Incident",
@@ -459,7 +464,7 @@ class TestSyncActionItemsFromLinear:
             _make_linear_issue(id="id-1", identifier="ENG-1", title="Task 1"),
         ]
 
-        def fake_create_parent(inc):
+        def fake_create_parent(inc: Incident):
             inc.linear_parent_issue_id = "backfilled-parent-id"
             inc.save(update_fields=["linear_parent_issue_id"])
 
@@ -480,7 +485,9 @@ class TestSyncActionItemsFromLinear:
             assert stats.created == 1
             assert incident.action_items.count() == 1
 
-    def test_syncing_action_items_does_not_change_parent_status(self, settings):
+    def test_syncing_action_items_does_not_change_parent_status(
+        self, settings: Settings
+    ):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         incident = self._make_incident(status=IncidentStatus.DONE)
         children = [
@@ -497,7 +504,7 @@ class TestSyncActionItemsFromLinear:
 
             mock_service.update_issue.assert_not_called()
 
-    def test_does_not_push_parent_assignee_on_sync(self, settings):
+    def test_does_not_push_parent_assignee_on_sync(self, settings: Settings):
         settings.LINEAR = {"TEAM_ID": "team-1"}
         captain = User.objects.create_user(
             username="captain@example.com",
@@ -753,6 +760,7 @@ class TestLinearService:
 
         with patch.object(service, "_graphql", return_value=mock_response) as mock_gql:
             states = service.get_workflow_states("team-1")
+            assert states is not None
             assert states["completed"] == "s4"
             assert states["backlog"] == "s1"
             assert states["in_progress"] == "s3"
@@ -768,7 +776,9 @@ class TestLinearService:
 class TestCreateLinearParentIssueHook:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
-    def test_claims_precreated_issue(self, mock_settings, mock_get_linear):
+    def test_claims_precreated_issue(
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
+    ):
         mock_settings.LINEAR = {
             "TEAM_ID": "team-1",
             "PROJECT_ID": "",
@@ -814,7 +824,7 @@ class TestCreateLinearParentIssueHook:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
     def test_creates_placeholder_when_not_precreated(
-        self, mock_settings, mock_get_linear
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
     ):
         mock_settings.LINEAR = {
             "TEAM_ID": "team-1",
@@ -855,7 +865,7 @@ class TestCreateLinearParentIssueHook:
         )
 
     @patch("firetower.incidents.hooks.settings")
-    def test_skips_when_no_team_id(self, mock_settings):
+    def test_skips_when_no_team_id(self, mock_settings: MagicMock):
         mock_settings.LINEAR = {"TEAM_ID": ""}
 
         incident = Incident.objects.create(
@@ -872,7 +882,9 @@ class TestCreateLinearParentIssueHook:
 
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
-    def test_cleans_up_on_claim_failure(self, mock_settings, mock_get_linear):
+    def test_cleans_up_on_claim_failure(
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
+    ):
         mock_settings.LINEAR = {
             "TEAM_ID": "team-1",
             "PROJECT_ID": "",
@@ -899,7 +911,9 @@ class TestCreateLinearParentIssueHook:
 
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
-    def test_skips_when_link_already_exists(self, mock_settings, mock_get_linear):
+    def test_skips_when_link_already_exists(
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
+    ):
         mock_settings.LINEAR = {"TEAM_ID": "team-1", "PROJECT_ID": ""}
 
         incident = Incident.objects.create(
@@ -922,7 +936,7 @@ class TestCreateLinearParentIssueHook:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
     def test_creates_new_issue_when_sync_identifiers_disabled(
-        self, mock_settings, mock_get_linear
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
     ):
         mock_settings.LINEAR = {
             "TEAM_ID": "team-1",
@@ -962,7 +976,7 @@ class TestCreateLinearParentIssueHook:
 @pytest.mark.django_db
 class TestTitleChangeLinearSync:
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_updates_linear_title(self, mock_get_linear, settings):
+    def test_updates_linear_title(self, mock_get_linear: MagicMock, settings: Settings):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         mock_service = mock_get_linear.return_value
         mock_service.update_issue.return_value = True
@@ -983,7 +997,9 @@ class TestTitleChangeLinearSync:
         )
 
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_skips_when_no_parent_issue(self, mock_get_linear, settings):
+    def test_skips_when_no_parent_issue(
+        self, mock_get_linear: MagicMock, settings: Settings
+    ):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         incident = Incident.objects.create(
             title="Test",
@@ -997,7 +1013,9 @@ class TestTitleChangeLinearSync:
         mock_get_linear.return_value.update_issue.assert_not_called()
 
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_redacts_title_for_private_incident(self, mock_get_linear, settings):
+    def test_redacts_title_for_private_incident(
+        self, mock_get_linear: MagicMock, settings: Settings
+    ):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         mock_service = mock_get_linear.return_value
         mock_service.update_issue.return_value = True
@@ -1024,7 +1042,7 @@ class TestCreateLinearParentIssuePrivacy:
     @patch("firetower.incidents.hooks._get_linear_service")
     @patch("firetower.incidents.hooks.settings")
     def test_creates_with_redacted_title_for_private_incident(
-        self, mock_settings, mock_get_linear
+        self, mock_settings: MagicMock, mock_get_linear: MagicMock
     ):
         mock_settings.LINEAR = {
             "TEAM_ID": "team-1",
@@ -1061,7 +1079,9 @@ class TestCreateLinearParentIssuePrivacy:
 @pytest.mark.django_db
 class TestVisibilityChangeLinearSync:
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_redacts_title_when_made_private(self, mock_get_linear, settings):
+    def test_redacts_title_when_made_private(
+        self, mock_get_linear: MagicMock, settings: Settings
+    ):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         mock_service = mock_get_linear.return_value
         mock_service.update_issue.return_value = True
@@ -1083,7 +1103,9 @@ class TestVisibilityChangeLinearSync:
         )
 
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_restores_title_when_made_public(self, mock_get_linear, settings):
+    def test_restores_title_when_made_public(
+        self, mock_get_linear: MagicMock, settings: Settings
+    ):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         mock_service = mock_get_linear.return_value
         mock_service.update_issue.return_value = True
@@ -1105,7 +1127,9 @@ class TestVisibilityChangeLinearSync:
         )
 
     @patch("firetower.incidents.hooks._get_linear_service")
-    def test_skips_when_no_parent_issue(self, mock_get_linear, settings):
+    def test_skips_when_no_parent_issue(
+        self, mock_get_linear: MagicMock, settings: Settings
+    ):
         settings.LINEAR = {"SYNC_IDENTIFIERS": False}
         incident = Incident.objects.create(
             title="Test",
@@ -1152,11 +1176,11 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        assert len(response.data) == 1
-        assert response.data[0]["linear_identifier"] == "ENG-1"
-        assert response.data[0]["title"] == "Task 1"
-        assert response.data[0]["relation_type"] == "child"
-        assert response.data[0]["slo_deadline"] is None
+        assert len(response.json()) == 1
+        assert response.json()[0]["linear_identifier"] == "ENG-1"
+        assert response.json()[0]["title"] == "Task 1"
+        assert response.json()[0]["relation_type"] == "child"
+        assert response.json()[0]["slo_deadline"] is None
 
     def test_service_api_returns_all_action_items_in_display_order(self):
         incident = Incident.objects.create(
@@ -1189,13 +1213,13 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        assert [item["linear_identifier"] for item in response.data] == [
+        assert [item["linear_identifier"] for item in response.json()] == [
             "ENG-1",
             "ENG-2",
         ]
-        assert response.data[0]["title"] == "Urgent task"
-        assert response.data[0]["status"] == ActionItemStatus.IN_PROGRESS
-        assert response.data[0]["slo_deadline"] is None
+        assert response.json()[0]["title"] == "Urgent task"
+        assert response.json()[0]["status"] == ActionItemStatus.IN_PROGRESS
+        assert response.json()[0]["slo_deadline"] is None
 
     def test_list_action_items_includes_slo_deadline(self):
         incident = Incident.objects.create(
@@ -1247,7 +1271,7 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        items = {item["linear_identifier"]: item for item in response.data}
+        items = {item["linear_identifier"]: item for item in response.json()}
 
         expected_high = (high_item.created_at + timedelta(days=14)).isoformat()
         assert items["ENG-1"]["slo_deadline"] == expected_high
@@ -1279,7 +1303,7 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        assert response.data[0]["slo_deadline"] is None
+        assert response.json()[0]["slo_deadline"] is None
 
     def test_list_action_items_includes_assignee_info(self):
         user = User.objects.create_user(
@@ -1313,9 +1337,10 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        assert response.data[0]["assignee_name"] == "Jane Dev"
+        assert response.json()[0]["assignee_name"] == "Jane Dev"
         assert (
-            response.data[0]["assignee_avatar_url"] == "https://example.com/avatar.jpg"
+            response.json()[0]["assignee_avatar_url"]
+            == "https://example.com/avatar.jpg"
         )
 
     def test_force_sync_action_items(self):
@@ -1335,8 +1360,8 @@ class TestActionItemViews:
             )
 
         assert response.status_code == 200
-        assert response.data["success"] is True
-        assert response.data["stats"]["created"] == 1
+        assert response.json()["success"] is True
+        assert response.json()["stats"]["created"] == 1
         mock_sync.assert_called_once_with(incident, force=True)
 
     def test_action_items_respects_privacy(self):

@@ -7,4 +7,4 @@ class Migration(migrations.Migration):
         ("incidents", "0028_actionitem_linear_deadlines"),
     ]
 
-    operations = []
+    operations = ()

@@ -32,7 +32,7 @@ You can inspect the database with Adminer at http://localhost:8089.
 ### Backend
 
 ```sh
-uv sync
+uv sync --locked
 uv run manage.py runserver
 ```
 
@@ -90,7 +90,7 @@ The bot connects via WebSocket and registers the `/ft-test` and `/testinc` slash
 
 ```sh
 # Backend
-uv run pytest
+uv run --locked --group mcp pytest
 
 # Frontend
 cd frontend
@@ -102,10 +102,10 @@ pnpm test
 Prek is set up to handle all linting and formatting automatically. Install the hooks with:
 
 ```sh
-uv run prek install --prepare-hooks -f
+uv run --locked prek install --prepare-hooks -f
 ```
 
-This runs ruff, mypy, eslint, and prettier on commit, with knip on push.
+This runs ruff, mypy, ty, eslint, and prettier on commit, with knip on push.
 
 ## Configuration
 

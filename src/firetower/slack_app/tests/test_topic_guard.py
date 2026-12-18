@@ -20,7 +20,7 @@ def reset_module_state():
 
 
 @pytest.fixture
-def client():
+def client() -> MagicMock:
     c = MagicMock()
     c.auth_test.return_value = {"user_id": BOT_USER_ID}
     return c
@@ -29,7 +29,12 @@ def client():
 _TS_COUNTER = [0]
 
 
-def _event(user="U_OTHER", topic="Something custom", channel=CHANNEL_ID, ts=None):
+def _event(
+    user: str = "U_OTHER",
+    topic: str = "Something custom",
+    channel: str = CHANNEL_ID,
+    ts: str | None = None,
+):
     if ts is None:
         _TS_COUNTER[0] += 1
         ts = f"1700000000.{_TS_COUNTER[0]:06d}"
@@ -47,7 +52,10 @@ def _event(user="U_OTHER", topic="Something custom", channel=CHANNEL_ID, ts=None
 @patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_manual_change_resets_and_notifies(
-    mock_get_incident, mock_build_topic, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
     mock_get_incident.return_value = MagicMock()
     mock_build_topic.return_value = CANONICAL
@@ -64,7 +72,9 @@ def test_manual_change_resets_and_notifies(
 
 @patch("firetower.slack_app.handlers.topic_guard._slack_service")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
-def test_bot_authored_event_is_ignored(mock_get_incident, mock_slack_service, client):
+def test_bot_authored_event_is_ignored(
+    mock_get_incident: MagicMock, mock_slack_service: MagicMock, client: MagicMock
+):
     handle_channel_topic_change(_event(user=BOT_USER_ID), client)
 
     mock_get_incident.assert_not_called()
@@ -74,7 +84,9 @@ def test_bot_authored_event_is_ignored(mock_get_incident, mock_slack_service, cl
 
 @patch("firetower.slack_app.handlers.topic_guard._slack_service")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
-def test_non_incident_channel_is_noop(mock_get_incident, mock_slack_service, client):
+def test_non_incident_channel_is_noop(
+    mock_get_incident: MagicMock, mock_slack_service: MagicMock, client: MagicMock
+):
     mock_get_incident.return_value = None
 
     handle_channel_topic_change(_event(), client)
@@ -85,7 +97,9 @@ def test_non_incident_channel_is_noop(mock_get_incident, mock_slack_service, cli
 
 @patch("firetower.slack_app.handlers.topic_guard._slack_service")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
-def test_missing_channel_is_noop(mock_get_incident, mock_slack_service, client):
+def test_missing_channel_is_noop(
+    mock_get_incident: MagicMock, mock_slack_service: MagicMock, client: MagicMock
+):
     event = _event()
     del event["channel"]
 
@@ -100,7 +114,10 @@ def test_missing_channel_is_noop(mock_get_incident, mock_slack_service, client):
 @patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_attempted_topic_is_escaped(
-    mock_get_incident, mock_build_topic, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
     mock_get_incident.return_value = MagicMock()
     mock_build_topic.return_value = CANONICAL
@@ -121,7 +138,10 @@ def test_attempted_topic_is_escaped(
 @patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_ephemeral_failure_still_resets(
-    mock_get_incident, mock_build_topic, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
     mock_get_incident.return_value = MagicMock()
     mock_build_topic.return_value = CANONICAL
@@ -137,7 +157,10 @@ def test_ephemeral_failure_still_resets(
 @patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_bot_id_cache_is_reused(
-    mock_get_incident, mock_build_topic, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
     mock_get_incident.return_value = MagicMock()
     mock_build_topic.return_value = CANONICAL
@@ -149,10 +172,15 @@ def test_bot_id_cache_is_reused(
 
 
 @patch("firetower.slack_app.handlers.topic_guard._slack_service")
+@patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_auth_test_failure_does_not_crash(
-    mock_get_incident, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
+    mock_build_topic.return_value = CANONICAL
     client.auth_test.side_effect = Exception("transient")
 
     handle_channel_topic_change(_event(), client)
@@ -164,7 +192,10 @@ def test_auth_test_failure_does_not_crash(
 @patch("firetower.slack_app.handlers.topic_guard.build_channel_topic")
 @patch("firetower.slack_app.handlers.topic_guard.get_incident_from_channel")
 def test_duplicate_event_id_is_skipped(
-    mock_get_incident, mock_build_topic, mock_slack_service, client
+    mock_get_incident: MagicMock,
+    mock_build_topic: MagicMock,
+    mock_slack_service: MagicMock,
+    client: MagicMock,
 ):
     mock_get_incident.return_value = MagicMock()
     mock_build_topic.return_value = CANONICAL

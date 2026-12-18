@@ -41,9 +41,9 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?status=Active")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert len(response.data["results"]) == 1
-        assert response.data["results"][0]["title"] == "Active Incident"
+        assert response.json()["count"] == 1
+        assert len(response.json()["results"]) == 1
+        assert response.json()["results"][0]["title"] == "Active Incident"
 
     def test_filter_by_multiple_statuses(self):
         Incident.objects.create(
@@ -66,8 +66,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?status=Active&status=Mitigated")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
     def test_filter_by_status_any(self):
         Incident.objects.create(
@@ -90,7 +90,7 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?status=Any")
 
         assert response.status_code == 200
-        assert response.data["count"] == 3
+        assert response.json()["count"] == 3
 
     def test_filter_by_created_after(self):
         inc1 = Incident.objects.create(
@@ -114,8 +114,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?created_after=2024-06-01")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "New Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "New Incident"
 
     def test_filter_by_created_before(self):
         inc1 = Incident.objects.create(
@@ -139,8 +139,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?created_before=2024-06-01")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Old Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Old Incident"
 
     def test_filter_by_date_range(self):
         inc1 = Incident.objects.create(
@@ -174,8 +174,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "In Range"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "In Range"
 
     def test_filter_by_datetime_with_time(self):
         inc = Incident.objects.create(
@@ -193,13 +193,13 @@ class TestUIIncidentFilters:
             "/api/ui/incidents/?created_after=2024-06-15T14:00:00"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 1
+        assert response.json()["count"] == 1
 
         response = self.client.get(
             "/api/ui/incidents/?created_after=2024-06-15T15:00:00"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 0
+        assert response.json()["count"] == 0
 
     def test_filter_by_datetime_with_timezone(self):
         inc = Incident.objects.create(
@@ -217,36 +217,36 @@ class TestUIIncidentFilters:
             "/api/ui/incidents/?created_after=2024-06-15T14:00:00Z"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 1
+        assert response.json()["count"] == 1
 
         response = self.client.get(
             "/api/ui/incidents/?created_after=2024-06-15T10:00:00-04:00"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 1
+        assert response.json()["count"] == 1
 
         response = self.client.get(
             "/api/ui/incidents/?created_after=2024-06-15T06:00:00-08:00"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 1
+        assert response.json()["count"] == 1
 
         response = self.client.get(
             "/api/ui/incidents/?created_after=2024-06-15T07:00:00-08:00"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 0
+        assert response.json()["count"] == 0
 
     def test_invalid_date_format(self):
         self.client.force_authenticate(user=self.user)
 
         response = self.client.get("/api/ui/incidents/?created_after=invalid-date")
         assert response.status_code == 400
-        assert "created_after" in response.data
+        assert "created_after" in response.json()
 
         response = self.client.get("/api/ui/incidents/?created_before=not-a-date")
         assert response.status_code == 400
-        assert "created_before" in response.data
+        assert "created_before" in response.json()
 
     def test_filter_by_severity(self):
         Incident.objects.create(
@@ -264,9 +264,9 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?severity=P1")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert len(response.data["results"]) == 1
-        assert response.data["results"][0]["title"] == "P1 Incident"
+        assert response.json()["count"] == 1
+        assert len(response.json()["results"]) == 1
+        assert response.json()["results"][0]["title"] == "P1 Incident"
 
     def test_filter_by_multiple_severities(self):
         Incident.objects.create(
@@ -289,8 +289,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?severity=P1&severity=P2")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
     def test_filter_by_severity_and_status(self):
         Incident.objects.create(
@@ -313,9 +313,9 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?severity=P1&status=Active")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert len(response.data["results"]) == 1
-        assert response.data["results"][0]["title"] == "Active P1"
+        assert response.json()["count"] == 1
+        assert len(response.json()["results"]) == 1
+        assert response.json()["results"][0]["title"] == "Active P1"
 
     def test_filter_by_tag(self):
         inc1 = Incident.objects.create(
@@ -337,8 +337,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?affected_service=API")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "API Down"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "API Down"
 
     def test_filter_by_multiple_tags_same_type(self):
         inc1 = Incident.objects.create(
@@ -369,7 +369,7 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
+        assert response.json()["count"] == 2
 
     def test_filter_by_tags_across_types(self):
         inc1 = Incident.objects.create(
@@ -396,8 +396,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "API OOM"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "API OOM"
 
     def test_filter_by_service_tier(self):
         Incident.objects.create(
@@ -417,8 +417,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?service_tier=T0")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "T0 Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "T0 Incident"
 
     def test_filter_by_multiple_service_tiers(self):
         Incident.objects.create(
@@ -444,7 +444,7 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?service_tier=T0&service_tier=T1")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
+        assert response.json()["count"] == 2
 
     def test_filter_by_captain(self):
         captain1 = User.objects.create_user(
@@ -472,8 +472,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?captain=captain1@example.com")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Captain1 Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Captain1 Incident"
 
     def test_filter_by_reporter(self):
         reporter1 = User.objects.create_user(
@@ -501,8 +501,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?reporter=reporter1@example.com")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Reporter1 Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Reporter1 Incident"
 
     def test_filter_by_participant(self):
         participant1 = User.objects.create_user(
@@ -532,8 +532,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Participant1 Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Participant1 Incident"
 
     def test_filter_by_multiple_participants_without_duplicates(self):
         participant1 = User.objects.create_user(
@@ -558,8 +558,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Shared Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Shared Incident"
 
     def test_filter_by_empty_participants(self):
         participant = User.objects.create_user(
@@ -582,8 +582,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?participant=__empty__")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "No Participants"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "No Participants"
 
     def test_filter_by_empty_captain(self):
         captain = User.objects.create_user(
@@ -606,8 +606,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?captain=__empty__")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "No Captain"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "No Captain"
 
     def test_filter_by_empty_and_value_captain(self):
         captain = User.objects.create_user(
@@ -638,8 +638,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        titles = {r["title"] for r in response.data["results"]}
+        assert response.json()["count"] == 2
+        titles = {r["title"] for r in response.json()["results"]}
         assert titles == {"With Captain", "No Captain"}
 
     def test_filter_by_empty_reporter(self):
@@ -663,8 +663,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?reporter=__empty__")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "No Reporter"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "No Reporter"
 
     def test_filter_by_empty_service_tier(self):
         Incident.objects.create(
@@ -683,8 +683,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?service_tier=__empty__")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "No Tier"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "No Tier"
 
     def test_filter_by_empty_and_value_service_tier(self):
         Incident.objects.create(
@@ -711,8 +711,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        titles = {r["title"] for r in response.data["results"]}
+        assert response.json()["count"] == 2
+        titles = {r["title"] for r in response.json()["results"]}
         assert titles == {"T0 Incident", "No Tier"}
 
     def test_filter_by_empty_tag(self):
@@ -733,8 +733,8 @@ class TestUIIncidentFilters:
         response = self.client.get("/api/ui/incidents/?affected_service=__empty__")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "No Service"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "No Service"
 
     def test_filter_by_empty_and_value_tag(self):
         inc_with_tag = Incident.objects.create(
@@ -763,8 +763,8 @@ class TestUIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        titles = {r["title"] for r in response.data["results"]}
+        assert response.json()["count"] == 2
+        titles = {r["title"] for r in response.json()["results"]}
         assert titles == {"With Service", "No Service"}
 
 
@@ -810,26 +810,26 @@ class TestServiceAPIIncidentFilters:
 
         response = self.client.get("/api/incidents/?created_after=2024-06-01")
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "New Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "New Incident"
 
         response = self.client.get("/api/incidents/?created_before=2024-06-01")
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Old Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Old Incident"
 
         response = self.client.get(
             "/api/incidents/?created_after=2024-06-01&created_before=2024-07-01"
         )
         assert response.status_code == 200
-        assert response.data["count"] == 1
+        assert response.json()["count"] == 1
 
     def test_invalid_date_format(self):
         self.client.force_authenticate(user=self.user)
 
         response = self.client.get("/api/incidents/?created_after=invalid")
         assert response.status_code == 400
-        assert "created_after" in response.data
+        assert "created_after" in response.json()
 
     def test_filter_by_severity(self):
         Incident.objects.create(
@@ -847,9 +847,9 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?severity=P1")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert len(response.data["results"]) == 1
-        assert response.data["results"][0]["title"] == "P1 Incident"
+        assert response.json()["count"] == 1
+        assert len(response.json()["results"]) == 1
+        assert response.json()["results"][0]["title"] == "P1 Incident"
 
     def test_filter_by_multiple_severities(self):
         Incident.objects.create(
@@ -872,15 +872,15 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?severity=P1&severity=P2")
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
     def test_invalid_severity(self):
         self.client.force_authenticate(user=self.user)
 
         response = self.client.get("/api/incidents/?severity=InvalidSeverity")
         assert response.status_code == 400
-        assert "severity" in response.data
+        assert "severity" in response.json()
 
     def test_filter_by_severity_and_date(self):
         Incident.objects.create(
@@ -914,8 +914,8 @@ class TestServiceAPIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 2
-        assert len(response.data["results"]) == 2
+        assert response.json()["count"] == 2
+        assert len(response.json()["results"]) == 2
 
     def test_filter_by_tag(self):
         inc1 = Incident.objects.create(
@@ -937,8 +937,8 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?affected_service=API")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "API Down"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "API Down"
 
     def test_filter_by_tags_across_types(self):
         inc1 = Incident.objects.create(
@@ -965,8 +965,8 @@ class TestServiceAPIIncidentFilters:
         )
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "API OOM"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "API OOM"
 
     def test_filter_by_status(self):
         Incident.objects.create(
@@ -984,22 +984,22 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?status=Active")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Active Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Active Incident"
 
     def test_invalid_status(self):
         self.client.force_authenticate(user=self.user)
 
         response = self.client.get("/api/incidents/?status=InvalidStatus")
         assert response.status_code == 400
-        assert "status" in response.data
+        assert "status" in response.json()
 
     def test_invalid_service_tier(self):
         self.client.force_authenticate(user=self.user)
 
         response = self.client.get("/api/incidents/?service_tier=InvalidTier")
         assert response.status_code == 400
-        assert "service_tier" in response.data
+        assert "service_tier" in response.json()
 
     def test_filter_by_service_tier(self):
         Incident.objects.create(
@@ -1019,8 +1019,8 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?service_tier=T0")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "T0 Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "T0 Incident"
 
     def test_filter_by_captain(self):
         Incident.objects.create(
@@ -1040,8 +1040,8 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?captain=captain@example.com")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Captain Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Captain Incident"
 
     def test_filter_by_reporter(self):
         Incident.objects.create(
@@ -1061,8 +1061,8 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?reporter=reporter@example.com")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Reporter Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Reporter Incident"
 
     def test_filter_by_participant(self):
         incident = Incident.objects.create(
@@ -1081,5 +1081,5 @@ class TestServiceAPIIncidentFilters:
         response = self.client.get("/api/incidents/?participant=reporter@example.com")
 
         assert response.status_code == 200
-        assert response.data["count"] == 1
-        assert response.data["results"][0]["title"] == "Participant Incident"
+        assert response.json()["count"] == 1
+        assert response.json()["results"][0]["title"] == "Participant Incident"
