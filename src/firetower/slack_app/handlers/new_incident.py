@@ -423,7 +423,7 @@ def handle_tag_options(ack: Any, payload: dict) -> None:
         ack(options=[])
         return
 
-    qs = Tag.objects.filter(type=tag_type)
+    qs = Tag.objects.filter(type=tag_type, archived=False)
     if keyword:
         qs = qs.filter(name__icontains=keyword)
 

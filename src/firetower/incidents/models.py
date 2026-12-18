@@ -138,6 +138,10 @@ class Tag(models.Model):
     name = models.CharField(max_length=100)
     type = models.CharField(max_length=20, choices=TagType.choices)
     approved = models.BooleanField(default=False)
+    archived = models.BooleanField(
+        default=False,
+        help_text="Archived tags stay on existing incidents but can't be added to new ones.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

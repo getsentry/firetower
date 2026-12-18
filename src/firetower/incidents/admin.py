@@ -165,15 +165,25 @@ class IncidentAdmin(admin.ModelAdmin):
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
-    list_display = ["name", "type", "approved", "created_at"]
-    list_filter = ["type", "approved"]
+    list_display = ["name", "type", "approved", "archived", "created_at"]
+    list_filter = ["type", "approved", "archived"]
     search_fields = ["name"]
-    actions = ["approve_tags"]
+    actions = ["approve_tags", "archive_tags", "unarchive_tags"]
 
     @admin.action(description="Approve selected tags")
     def approve_tags(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
         count = queryset.update(approved=True)
         self.message_user(request, f"Approved {count} tag(s).")
+
+    @admin.action(description="Archive selected tags")
+    def archive_tags(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
+        count = queryset.update(archived=True)
+        self.message_user(request, f"Archived {count} tag(s).")
+
+    @admin.action(description="Unarchive selected tags")
+    def unarchive_tags(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
+        count = queryset.update(archived=False)
+        self.message_user(request, f"Unarchived {count} tag(s).")
 
 
 @admin.register(ExternalLink)
