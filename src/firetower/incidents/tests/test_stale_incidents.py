@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.conf import settings
@@ -26,7 +27,7 @@ from firetower.incidents.timeline.events import record_status_changed
 from firetower.integrations.services.slack import SlackReadError
 
 # Wednesday
-NOW = datetime(2026, 11, 18, 14, 0, tzinfo=UTC)
+NOW = datetime(2026, 11, 18, 14, 30, tzinfo=UTC)
 CHANNEL_ID = "C12345"
 
 
@@ -81,7 +82,7 @@ class TestSendStaleIncidentNudges:
             mock_tz.now.return_value = now
             send_stale_incident_nudges()
 
-    def _make_captain(self, tz: str = "America/Los_Angeles") -> User:
+    def _make_captain(self, tz: str = "America/New_York") -> User:
         captain = User.objects.create_user(username="captain@example.com")
         ExternalProfile.objects.create(
             user=captain, type=ExternalProfileType.SLACK, external_id="UCAPTAIN"
@@ -247,7 +248,7 @@ class TestSendStaleIncidentNudges:
             captain=self._make_captain("America/Los_Angeles"),
         )
 
-        self._run()
+        self._run(now=NOW + timedelta(hours=3))
 
         assert "since Thursday November 12" in slack.post_message.call_args.args[1]
 
@@ -603,23 +604,40 @@ class TestSendStaleIncidentNudges:
         assert "for 1 business day." in slack.post_message.call_args.args[1]
 
     @pytest.mark.parametrize(
-        ("tz", "now", "nudged"),
+        "status", [IncidentStatus.MITIGATED, IncidentStatus.POSTMORTEM]
+    )
+    @pytest.mark.parametrize(
+        ("day", "hour", "minute", "nudged"),
         [
-            ("America/Los_Angeles", datetime(2026, 11, 21, 7, 59, tzinfo=UTC), True),
-            ("America/Los_Angeles", datetime(2026, 11, 21, 8, 0, tzinfo=UTC), False),
-            ("America/Los_Angeles", datetime(2026, 11, 23, 7, 59, tzinfo=UTC), False),
-            ("America/Los_Angeles", datetime(2026, 11, 23, 8, 0, tzinfo=UTC), True),
-            ("Europe/Vienna", datetime(2026, 11, 20, 22, 59, tzinfo=UTC), True),
-            ("Europe/Vienna", datetime(2026, 11, 20, 23, 0, tzinfo=UTC), False),
-            ("Europe/Vienna", datetime(2026, 11, 22, 23, 0, tzinfo=UTC), True),
+            pytest.param(20, 0, 0, False, id="midnight"),
+            pytest.param(20, 8, 59, False, id="before-opening"),
+            pytest.param(20, 9, 0, True, id="opening"),
+            pytest.param(20, 16, 59, True, id="before-closing"),
+            pytest.param(20, 17, 0, False, id="closing"),
+            pytest.param(21, 10, 0, False, id="saturday"),
         ],
     )
-    def test_only_nudges_on_captain_weekdays(self, slack, tz, now, nudged):
-        self._make_incident(captain=self._make_captain(tz))
+    def test_only_nudges_during_captain_business_hours(
+        self, slack, status, day, hour, minute, nudged
+    ):
+        tz = "America/New_York"
+        incident = self._make_incident(
+            status=status,
+            severity=IncidentSeverity.P1,
+            created_at=NOW - timedelta(days=14),
+            captain=self._make_captain(tz),
+        )
+        local_now = datetime(2026, 11, day, hour, minute, tzinfo=ZoneInfo(tz))
 
-        self._run(now=now)
+        self._run(now=local_now.astimezone(UTC))
 
-        assert slack.post_message.called is nudged
+        if nudged:
+            slack.post_message.assert_called_once()
+        else:
+            slack.post_message.assert_not_called()
+            incident.refresh_from_db()
+            assert incident.last_nudge_at is None
+            assert incident.postmortem_reminder_days_sent == 0
 
     def test_fetches_and_stores_missing_captain_timezone(self, slack):
         captain = self._make_captain(tz="")
@@ -644,13 +662,11 @@ class TestSendStaleIncidentNudges:
         self._make_incident(captain=captain)
         slack.get_user_info.return_value = user_info
 
-        self._run(now=datetime(2026, 11, 20, 23, 59, tzinfo=UTC))
-        slack.post_message.assert_called_once()
-
-        slack.post_message.reset_mock()
-        Incident.objects.update(last_nudge_at=None)
-        self._run(now=datetime(2026, 11, 21, 0, 0, tzinfo=UTC))
+        self._run(now=datetime(2026, 11, 20, 8, 59, tzinfo=UTC))
         slack.post_message.assert_not_called()
+
+        self._run(now=datetime(2026, 11, 20, 9, 0, tzinfo=UTC))
+        slack.post_message.assert_called_once()
 
     def test_skips_weekends(self, slack):
         self._make_incident()
