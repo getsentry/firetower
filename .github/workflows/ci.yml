@@ -29,19 +29,19 @@ jobs:
         uses: astral-sh/setup-uv@b75a909f75acd358c2196fb9a5f1299a9a8868a4 # v6.7.0
 
       - name: Install dependencies
-        run: uv sync --group dev
+        run: uv sync --locked --group mcp
 
       - name: Run ruff check
         run: |
-          uv run ruff check
+          uv run --locked ruff check
 
       - name: Run ruff format check
         run: |
-          uv run ruff format --check
+          uv run --locked ruff format --check
 
       - name: Run mypy type check
         run: |
-          uv run mypy src
+          uv run --locked --group mcp mypy src
 
   backend-test:
     name: Backend tests
@@ -80,17 +80,17 @@ jobs:
         uses: astral-sh/setup-uv@b75a909f75acd358c2196fb9a5f1299a9a8868a4 # v6.7.0
 
       - name: Install dependencies
-        run: uv sync --group dev --group prod --group mcp
+        run: uv sync --locked --group prod --group mcp
 
       - name: Smoke test ddtrace Django bootstrap
         run: |
           cd src
-          uv run ddtrace-run ../manage.py check
+          uv run --locked --group prod --group mcp ddtrace-run ../manage.py check
 
       - name: Run Python tests
         run: |
           cd src
-          uv run pytest --verbose --cov --cov-branch --cov-report=xml
+          uv run --locked --group prod --group mcp pytest --verbose --cov --cov-branch --cov-report=xml
 
       - name: Upload backend coverage to Codecov
         uses: codecov/codecov-action@5a1091511ad55cbe89839c7260b706298ca349f7 # v5.5.1
@@ -196,12 +196,12 @@ jobs:
       - name: Install dependencies
         run: |
           cd sdk
-          uv sync --group dev
+          uv sync --locked
 
       - name: Run SDK tests
         run: |
           cd sdk
-          uv run pytest --verbose --cov --cov-branch --cov-report=xml
+          uv run --locked pytest --verbose --cov --cov-branch --cov-report=xml
 
       - name: Upload SDK coverage to Codecov
         uses: codecov/codecov-action@5a1091511ad55cbe89839c7260b706298ca349f7 # v5.5.1
