@@ -295,6 +295,37 @@ class TestIncidentWriteSerializerHooks:
         serializer.save()
         assert mock_hook.called is called
 
+    @pytest.mark.parametrize(
+        ("existing", "submitted", "added"),
+        [
+            ([], ["Postgres", "snuba"], ["Postgres", "snuba"]),
+            (["snuba"], ["snuba", "postgres"], ["Postgres"]),
+            (["snuba", "Postgres"], ["snuba"], None),
+            (["snuba"], ["snuba"], None),
+        ],
+    )
+    @patch("firetower.incidents.serializers.on_affected_services_added")
+    def test_update_calls_on_affected_services_added_with_new_services(
+        self, mock_hook, existing, submitted, added
+    ):
+        tags = {
+            name: Tag.objects.create(name=name, type=TagType.AFFECTED_SERVICE)
+            for name in ["Postgres", "snuba"]
+        }
+        incident = Incident.objects.create(title="Test", severity=IncidentSeverity.P2)
+        incident.affected_service_tags.add(*(tags[name] for name in existing))
+        serializer = IncidentWriteSerializer(
+            instance=incident,
+            data={"affected_service_tags": submitted},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+        serializer.save()
+        if added is None:
+            mock_hook.assert_not_called()
+        else:
+            mock_hook.assert_called_once_with(incident, added)
+
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_update_calls_on_incident_updated_with_status(self, mock_hook):
         incident = Incident.objects.create(
