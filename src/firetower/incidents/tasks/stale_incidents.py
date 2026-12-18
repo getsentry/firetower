@@ -269,9 +269,9 @@ def send_stale_incident_nudges() -> None:
     quiet for NUDGE_EVERY_BUSINESS_DAYS, so an update restarts the full wait.
     Each incident gets at most one nudge every NUDGE_EVERY_BUSINESS_DAYS, and
     none while `nudges_snoozed_until` is in the future. Runs hourly. Nudges
-    only go out on the captain's weekdays, and business days are counted in
-    their timezone. P0/P1 Postmortem reminders use the same weekdays but
-    do not depend on Slack activity.
+    only go out on weekdays at or after 09:00 and before 17:00 in the captain's
+    timezone, which is also used to count business days. P0/P1 Postmortem
+    reminders use the same window but do not depend on Slack activity.
     """
     if not settings.SLACK.get("STALE_INCIDENT_NUDGES_ENABLED"):
         return
@@ -293,7 +293,7 @@ def send_stale_incident_nudges() -> None:
         )
         tz = _nudge_timezone(slack, incident, captain_slack_id)
         local_now = now.astimezone(tz)
-        if local_now.weekday() >= 5:
+        if local_now.weekday() >= 5 or not 9 <= local_now.hour < 17:
             continue
 
         if incident.status == IncidentStatus.POSTMORTEM:
