@@ -8,6 +8,7 @@ from typing import Any
 from django.conf import settings
 from django.db import InterfaceError, OperationalError, connection
 from django_q.tasks import Schedule
+from slack_sdk import WebClient
 
 from firetower.auth.services import get_or_create_user_from_slack_id
 from firetower.incidents.allocation import LinearUnavailable, adopt_on_create_enabled
@@ -146,6 +147,11 @@ def _lock_channel(channel_id: str) -> Iterator[None]:
             cursor.execute("SELECT pg_advisory_unlock(%s)", [key])
 
 
+_STATUS_CHANNEL_CREATED_PATTERN = re.compile(
+    r"<#(C[A-Z0-9]+)(?:\|[^>]*)?> has been created for status updates\."
+)
+
+
 def _parse_channel_id_from_args(args: str) -> str | None:
     match = re.search(r"<#(C[A-Z0-9]+)\|", args)
     if match:
@@ -166,6 +172,90 @@ def _build_backfill_modal(channel_id: str, user_id: str = "") -> dict:
         "blocks": build_incident_form_blocks(user_id=user_id),
         "private_metadata": channel_id,
     }
+
+
+def _is_fallback_status_channel_name(name: str) -> bool:
+    prefix = re.escape(settings.PROJECT_KEY.lower())
+    return re.fullmatch(rf"{prefix}-[0-9a-f]{{8}}-status", name) is not None
+
+
+def _active_channel_name(channel_id: str) -> str | None:
+    info = _slack_service.get_channel_info(channel_id)
+    if not info or info.get("is_archived"):
+        return None
+    name = info.get("name")
+    return name if isinstance(name, str) else None
+
+
+def _find_status_channel(incident: Incident, channel_id: str) -> tuple[str, str] | None:
+    """Find the incident's active status channel and return its ID and name.
+
+    Uses the incident's status channel link when it has one. Otherwise looks for
+    the status channel that Firetower created alongside a degraded-mode channel,
+    which the bot announced in the incident channel.
+    """
+    status_link = incident.external_links.filter(
+        type=ExternalLinkType.SLACK_STATUS
+    ).first()
+    if status_link:
+        status_channel_id = _slack_service.parse_channel_id_from_url(status_link.url)
+        if not status_channel_id:
+            return None
+        name = _active_channel_name(status_channel_id)
+        return (status_channel_id, name) if name else None
+
+    expected_name = f"{build_channel_name(incident)}-status"
+    for message in _slack_service.get_channel_history(channel_id):
+        if not message.get("bot_id"):
+            continue
+        match = _STATUS_CHANNEL_CREATED_PATTERN.fullmatch(message.get("text", ""))
+        if not match:
+            continue
+        status_channel_id = match.group(1)
+        name = _active_channel_name(status_channel_id)
+        if name and (name == expected_name or _is_fallback_status_channel_name(name)):
+            return status_channel_id, name
+    return None
+
+
+def _setup_status_channel_for_incident(
+    incident: Incident, channel_id: str, client: WebClient
+) -> None:
+    found = _find_status_channel(incident, channel_id)
+    if not found:
+        return
+    status_channel_id, name = found
+
+    ExternalLink.objects.get_or_create(
+        incident=incident,
+        type=ExternalLinkType.SLACK_STATUS,
+        defaults={"url": _slack_service.build_channel_url(status_channel_id)},
+    )
+
+    expected_name = f"{build_channel_name(incident)}-status"
+    if name != expected_name and _is_fallback_status_channel_name(name):
+        if not _slack_service.rename_channel(status_channel_id, expected_name):
+            logger.warning(
+                "Failed to rename status channel %s to %s for incident %s",
+                status_channel_id,
+                expected_name,
+                incident.id,
+            )
+            try:
+                client.chat_postMessage(
+                    channel=status_channel_id,
+                    text=(
+                        f"The bot could not rename this channel to `{expected_name}`. "
+                        f"Please rename the channel manually."
+                    ),
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to post status channel rename failure message for incident %s",
+                    incident.id,
+                )
+
+    _slack_service.set_channel_topic(status_channel_id, build_channel_topic(incident))
 
 
 def _setup_channel_for_incident(
@@ -233,6 +323,13 @@ def _setup_channel_for_incident(
     except Exception:
         logger.exception(
             "Failed to set channel topic for backfill incident %s", incident.id
+        )
+
+    try:
+        _setup_status_channel_for_incident(incident, channel_id, client)
+    except Exception:
+        logger.exception(
+            "Failed to set up status channel for backfill incident %s", incident.id
         )
 
     base_url = settings.FIRETOWER_BASE_URL
