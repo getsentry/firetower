@@ -511,7 +511,8 @@ class TagListCreateAPIView(generics.ListCreateAPIView):
     GET /api/tags/?type=IMPACT_TYPE
     POST /api/tags/
 
-    GET returns all tags filtered by type. The type query parameter is required.
+    GET returns tags filtered by type. The type query parameter is required.
+    Archived tags are excluded unless include_archived=true is passed.
     POST creates a new tag with name and type in the request body.
     """
 
@@ -541,10 +542,12 @@ class TagListCreateAPIView(generics.ListCreateAPIView):
         }
         related_name = related_name_map[tag_type]
 
-        return (
-            Tag.objects.filter(type=tag_type)
-            .annotate(usage_count=Count(related_name))
-            .order_by("-usage_count", "name")
+        queryset = Tag.objects.filter(type=tag_type)
+        if self.request.GET.get("include_archived", "").lower() != "true":
+            queryset = queryset.filter(archived=False)
+
+        return queryset.annotate(usage_count=Count(related_name)).order_by(
+            "-usage_count", "name"
         )
 
     def list(self, request: Request, *args: object, **kwargs: object) -> Response:
