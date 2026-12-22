@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import requests
 from django.conf import settings
@@ -22,9 +23,9 @@ class PagerDutyService:
         summary: str,
         dedup_key: str,
         integration_key: str,
-        links: list[dict] | None = None,
+        links: list[dict[str, Any]] | None = None,
     ) -> bool:
-        payload: dict = {
+        payload: dict[str, Any] = {
             "routing_key": integration_key,
             "event_action": "trigger",
             "dedup_key": dedup_key,
@@ -59,7 +60,7 @@ class PagerDutyService:
         resolve for an unknown or already-resolved key is a harmless 202 no-op.
         This lets us resolve without any REST lookup or stored PD alert id.
         """
-        payload: dict = {
+        payload: dict[str, Any] = {
             "routing_key": integration_key,
             "event_action": "resolve",
             "dedup_key": dedup_key,
@@ -80,7 +81,7 @@ class PagerDutyService:
             )
             return False
 
-    def get_oncall_users(self, escalation_policy_id: str) -> list[dict]:
+    def get_oncall_users(self, escalation_policy_id: str) -> list[dict[str, Any]]:
         headers = {
             "Authorization": f"Token token={self.api_token}",
             "Content-Type": "application/json",

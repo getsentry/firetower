@@ -1,7 +1,9 @@
 from django.db import migrations, models
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.migrations.state import StateApps
 
 
-def seed_counter(apps, schema_editor):
+def seed_counter(apps: StateApps, schema_editor: BaseDatabaseSchemaEditor) -> None:
     """Seed the counter with MAX(id) + 1 or 2000 if no incidents exist."""
     IncidentCounter = apps.get_model("incidents", "IncidentCounter")
     Incident = apps.get_model("incidents", "Incident")
@@ -12,7 +14,9 @@ def seed_counter(apps, schema_editor):
     IncidentCounter.objects.create(next_id=next_id)
 
 
-def reverse_seed_counter(apps, schema_editor):
+def reverse_seed_counter(
+    apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
+) -> None:
     """Remove the counter row."""
     IncidentCounter = apps.get_model("incidents", "IncidentCounter")
     IncidentCounter.objects.all().delete()

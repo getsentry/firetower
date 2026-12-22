@@ -36,13 +36,13 @@ class TestPagerDutyServiceInit:
             with pytest.raises(ValueError, match="not configured"):
                 PagerDutyService()
 
-    def test_init_stores_config(self, pd_service):
+    def test_init_stores_config(self, pd_service: PagerDutyService):
         assert pd_service.api_token == "test-token"
 
 
 class TestTriggerIncident:
     @patch("firetower.integrations.services.pagerduty.requests.post")
-    def test_trigger_success(self, mock_post, pd_service):
+    def test_trigger_success(self, mock_post: MagicMock, pd_service: PagerDutyService):
         mock_post.return_value = MagicMock(status_code=202)
 
         result = pd_service.trigger_incident("Server down", "dedup-123", "int-key")
@@ -56,7 +56,7 @@ class TestTriggerIncident:
         assert call_kwargs.kwargs["json"]["payload"]["summary"] == "Server down"
 
     @patch("firetower.integrations.services.pagerduty.requests.post")
-    def test_trigger_failure(self, mock_post, pd_service):
+    def test_trigger_failure(self, mock_post: MagicMock, pd_service: PagerDutyService):
         mock_post.side_effect = requests.RequestException("connection error")
 
         result = pd_service.trigger_incident("Server down", "dedup-123", "int-key")
@@ -66,7 +66,7 @@ class TestTriggerIncident:
 
 class TestResolveIncident:
     @patch("firetower.integrations.services.pagerduty.requests.post")
-    def test_resolve_success(self, mock_post, pd_service):
+    def test_resolve_success(self, mock_post: MagicMock, pd_service: PagerDutyService):
         mock_post.return_value = MagicMock(status_code=202)
 
         result = pd_service.resolve_incident("dedup-123", "int-key")
@@ -81,7 +81,7 @@ class TestResolveIncident:
         assert "payload" not in call_kwargs.kwargs["json"]
 
     @patch("firetower.integrations.services.pagerduty.requests.post")
-    def test_resolve_failure(self, mock_post, pd_service):
+    def test_resolve_failure(self, mock_post: MagicMock, pd_service: PagerDutyService):
         mock_post.side_effect = requests.RequestException("connection error")
 
         result = pd_service.resolve_incident("dedup-123", "int-key")
@@ -91,7 +91,9 @@ class TestResolveIncident:
 
 class TestGetOncallUsers:
     @patch("firetower.integrations.services.pagerduty.requests.get")
-    def test_returns_users_with_escalation_level(self, mock_get, pd_service):
+    def test_returns_users_with_escalation_level(
+        self, mock_get: MagicMock, pd_service: PagerDutyService
+    ):
         mock_get.return_value = MagicMock(
             json=lambda: {
                 "oncalls": [
@@ -121,7 +123,9 @@ class TestGetOncallUsers:
         }
 
     @patch("firetower.integrations.services.pagerduty.requests.get")
-    def test_returns_empty_list_when_no_oncalls(self, mock_get, pd_service):
+    def test_returns_empty_list_when_no_oncalls(
+        self, mock_get: MagicMock, pd_service: PagerDutyService
+    ):
         mock_get.return_value = MagicMock(json=lambda: {"oncalls": []})
 
         users = pd_service.get_oncall_users("P17I207")
@@ -129,7 +133,9 @@ class TestGetOncallUsers:
         assert users == []
 
     @patch("firetower.integrations.services.pagerduty.requests.get")
-    def test_returns_empty_list_on_api_error(self, mock_get, pd_service):
+    def test_returns_empty_list_on_api_error(
+        self, mock_get: MagicMock, pd_service: PagerDutyService
+    ):
         mock_get.side_effect = requests.RequestException("timeout")
 
         users = pd_service.get_oncall_users("P17I207")
@@ -137,7 +143,9 @@ class TestGetOncallUsers:
         assert users == []
 
     @patch("firetower.integrations.services.pagerduty.requests.get")
-    def test_skips_users_without_email(self, mock_get, pd_service):
+    def test_skips_users_without_email(
+        self, mock_get: MagicMock, pd_service: PagerDutyService
+    ):
         mock_get.return_value = MagicMock(
             json=lambda: {
                 "oncalls": [

@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from firetower.auth.models import get_user_profile
 from firetower.incidents.hooks import get_slack_user_id
 from firetower.incidents.models import (
     ExternalLinkType,
@@ -63,9 +64,9 @@ def count_business_days(start: datetime, end: datetime) -> int:
 
 
 def _is_human_message(message: dict[str, Any]) -> bool:
-    return (
+    return bool(
         message.get("type") == "message"
-        and bool(message.get("user"))
+        and message.get("user")
         and not message.get("bot_id")
         and message.get("subtype") in HUMAN_MESSAGE_SUBTYPES
     )
@@ -118,7 +119,8 @@ def _last_status_change(
     )
     if to_status is not None:
         events = events.filter(payload__new=to_status)
-    return events.order_by("-occurred_at").values_list("occurred_at", flat=True).first()
+    event = events.order_by("-occurred_at").only("occurred_at").first()
+    return event.occurred_at if event else None
 
 
 def _nudge_timezone(
@@ -130,7 +132,7 @@ def _nudge_timezone(
     first time it is fetched. Falls back to UTC when there is no captain or
     their timezone can't be found.
     """
-    profile = getattr(incident.captain, "userprofile", None)
+    profile = get_user_profile(incident.captain) if incident.captain else None
     if profile is None or not captain_slack_id:
         return UTC
     if not profile.timezone:

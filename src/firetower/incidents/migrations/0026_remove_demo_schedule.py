@@ -1,7 +1,11 @@
 from django.db import migrations
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.migrations.state import StateApps
 
 
-def remove_demo_schedule(apps, schema_editor):
+def remove_demo_schedule(
+    apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
+) -> None:
     Schedule = apps.get_model("django_q", "Schedule")
     Schedule.objects.filter(name="schedule_demo").delete()
 

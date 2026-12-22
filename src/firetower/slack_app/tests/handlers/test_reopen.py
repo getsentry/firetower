@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from firetower.incidents.models import IncidentStatus
+from firetower.incidents.models import Incident, IncidentStatus
 from firetower.slack_app.handlers.reopen import handle_reopen_command
 
 from .conftest import CHANNEL_ID
@@ -11,7 +11,7 @@ from .conftest import CHANNEL_ID
 @pytest.mark.django_db
 class TestReopenCommand:
     @patch("firetower.incidents.serializers.on_incident_updated")
-    def test_reopens_mitigated_incident(self, mock_hook, incident):
+    def test_reopens_mitigated_incident(self, mock_hook: MagicMock, incident: Incident):
         incident.status = IncidentStatus.MITIGATED
         incident.save()
 
@@ -27,7 +27,7 @@ class TestReopenCommand:
         assert incident.status == IncidentStatus.ACTIVE
         assert "reopened" in respond.call_args[0][0]
 
-    def test_already_active_responds(self, incident):
+    def test_already_active_responds(self, incident: Incident):
         ack = MagicMock()
         body = {"channel_id": CHANNEL_ID}
         command = {"command": "/ft"}
@@ -38,7 +38,7 @@ class TestReopenCommand:
         ack.assert_called_once()
         assert "already Active" in respond.call_args[0][0]
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN"}
         command = {"command": "/ft"}

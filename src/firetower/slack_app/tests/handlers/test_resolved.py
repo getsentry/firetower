@@ -1,7 +1,10 @@
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import OperationalError
+from pytest_django import Settings
 
 from firetower.incidents.models import (
     Incident,
@@ -23,21 +26,21 @@ from .conftest import CHANNEL_ID
 
 
 def _make_resolved_view(
-    severity="P1",
-    captain="U_CAPTAIN",
-    title="Test Incident",
-    description="Updated desc",
-    impact_summary="Updated impact",
-    impact_type_tags=("Degraded Service",),
-    service_tier="T1",
-    affected_service_tags=("api-server",),
-    affected_region_tags=("us-east-1",),
-    callback_id=RESOLVED_CALLBACK_ID,
+    severity: str = "P1",
+    captain: str | None = "U_CAPTAIN",
+    title: str = "Test Incident",
+    description: str = "Updated desc",
+    impact_summary: str = "Updated impact",
+    impact_type_tags: tuple[str, ...] = ("Degraded Service",),
+    service_tier: str | None = "T1",
+    affected_service_tags: tuple[str, ...] = ("api-server",),
+    affected_region_tags: tuple[str, ...] = ("us-east-1",),
+    callback_id: str = RESOLVED_CALLBACK_ID,
 ):
-    def _options(values):
+    def _options(values: tuple[str, ...]):
         return [{"value": v} for v in values]
 
-    state_values: dict = {
+    state_values: dict[str, Any] = {
         "captain_block": {"captain_select": {"selected_user": captain}},
         "title_block": {"title": {"value": title}},
         "description_block": {"description": {"value": description}},
@@ -85,7 +88,12 @@ class TestResolvedCommand:
     )
     @patch("firetower.slack_app.bolt.get_bolt_app")
     def test_opens_editable_modal_for_status(
-        self, mock_get_bolt_app, incident, status, callback_id, submit_text
+        self,
+        mock_get_bolt_app: MagicMock,
+        incident: Incident,
+        status: IncidentStatus,
+        callback_id: str,
+        submit_text: str,
     ):
         incident.status = status
         incident.save(update_fields=["status"])
@@ -109,7 +117,7 @@ class TestResolvedCommand:
     @pytest.mark.parametrize("status", [IncidentStatus.DONE, IncidentStatus.CANCELED])
     @patch("firetower.slack_app.bolt.get_bolt_app")
     def test_closed_incident_does_not_open_modal(
-        self, mock_get_bolt_app, incident, status
+        self, mock_get_bolt_app: MagicMock, incident: Incident, status: IncidentStatus
     ):
         incident.status = status
         incident.save(update_fields=["status"])
@@ -127,7 +135,7 @@ class TestResolvedCommand:
             f"{incident.incident_number} is already {status}."
         )
 
-    def test_no_incident_responds_error(self, db):
+    def test_no_incident_responds_error(self, db: None):
         ack = MagicMock()
         body = {"channel_id": "C_UNKNOWN", "trigger_id": "T12345"}
         command = {"command": "/ft"}
@@ -141,7 +149,7 @@ class TestResolvedCommand:
 
 @pytest.mark.django_db
 class TestResolvedModal:
-    def test_contains_metadata_fields(self, incident):
+    def test_contains_metadata_fields(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         block_ids = [b["block_id"] for b in modal["blocks"] if "block_id" in b]
         assert "severity_block" in block_ids
@@ -154,7 +162,7 @@ class TestResolvedModal:
         assert "affected_service_block" in block_ids
         assert "affected_region_block" in block_ids
 
-    def test_all_blocks_required(self, incident):
+    def test_all_blocks_required(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         for required in (
@@ -168,34 +176,34 @@ class TestResolvedModal:
         ):
             assert by_id[required].get("optional", False) is False
 
-    def test_service_tier_block_is_optional(self, incident):
+    def test_service_tier_block_is_optional(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         assert by_id["service_tier_block"].get("optional") is True
 
-    def test_description_block_is_optional(self, incident):
+    def test_description_block_is_optional(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         by_id = {b["block_id"]: b for b in modal["blocks"] if "block_id" in b}
         assert by_id["description_block"].get("optional") is True
 
-    def test_contains_context_message(self, incident):
+    def test_contains_context_message(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         section = modal["blocks"][0]
         assert "contained" in section["text"]["text"]
 
-    def test_prefills_title(self, incident):
+    def test_prefills_title(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         block = next(b for b in modal["blocks"] if b.get("block_id") == "title_block")
         assert block["element"]["initial_value"] == "Test Incident"
 
-    def test_prefills_severity(self, incident):
+    def test_prefills_severity(self, incident: Incident):
         modal = _build_resolved_modal(incident, CHANNEL_ID)
         block = next(
             b for b in modal["blocks"] if b.get("block_id") == "severity_block"
         )
         assert block["element"]["initial_option"]["value"] == "P2"
 
-    def test_prefills_description(self, incident):
+    def test_prefills_description(self, incident: Incident):
         incident.description = "Some description"
         incident.save()
         modal = _build_resolved_modal(incident, CHANNEL_ID)
@@ -204,7 +212,7 @@ class TestResolvedModal:
         )
         assert block["element"]["initial_value"] == "Some description"
 
-    def test_prefills_impact_summary(self, incident):
+    def test_prefills_impact_summary(self, incident: Incident):
         incident.impact_summary = "Some impact"
         incident.save()
         modal = _build_resolved_modal(incident, CHANNEL_ID)
@@ -213,7 +221,7 @@ class TestResolvedModal:
         )
         assert block["element"]["initial_value"] == "Some impact"
 
-    def test_prefills_tags(self, incident):
+    def test_prefills_tags(self, incident: Incident):
         tag = Tag.objects.create(name="api-server", type=TagType.AFFECTED_SERVICE)
         incident.affected_service_tags.add(tag)
         modal = _build_resolved_modal(incident, CHANNEL_ID)
@@ -225,17 +233,17 @@ class TestResolvedModal:
 
 
 @pytest.fixture
-def impact_type_tag(db):
+def impact_type_tag(db: None) -> Tag:
     return Tag.objects.create(name="Degraded Service", type=TagType.IMPACT_TYPE)
 
 
 @pytest.fixture
-def affected_service_tag(db):
+def affected_service_tag(db: None) -> Tag:
     return Tag.objects.create(name="api-server", type=TagType.AFFECTED_SERVICE)
 
 
 @pytest.fixture
-def affected_region_tag(db):
+def affected_region_tag(db: None) -> Tag:
     return Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
 
 
@@ -248,14 +256,14 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_p1_goes_to_postmortem(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
-        status,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
+        status: IncidentStatus,
     ):
         incident.status = status
         incident.save(update_fields=["status"])
@@ -278,13 +286,13 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_p4_goes_to_done(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -302,13 +310,13 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_saves_metadata_fields(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -330,7 +338,7 @@ class TestResolvedSubmission:
     )
     @patch("firetower.incidents.serializers.on_incident_updated")
     def test_postmortem_goes_to_done_and_saves_edits(
-        self, mock_hook, incident, user, settings
+        self, mock_hook: MagicMock, incident: Incident, user: User, settings: Settings
     ):
         settings.HOOKS_ENABLED = True
         incident.status = IncidentStatus.POSTMORTEM
@@ -373,7 +381,9 @@ class TestResolvedSubmission:
             (POSTMORTEM_DONE_CALLBACK_ID, IncidentStatus.DONE),
         ],
     )
-    def test_rejects_stale_modal_for_other_status(self, incident, callback_id, status):
+    def test_rejects_stale_modal_for_other_status(
+        self, incident: Incident, callback_id: str, status: IncidentStatus
+    ):
         incident.status = status
         incident.save(update_fields=["status"])
         client = MagicMock()
@@ -396,7 +406,7 @@ class TestResolvedSubmission:
         "impact_type_tag", "affected_service_tag", "affected_region_tag"
     )
     def test_done_does_not_close_an_incident_reopened_during_submission(
-        self, incident, user
+        self, incident: Incident, user: User
     ):
         incident.status = IncidentStatus.POSTMORTEM
         incident.save(update_fields=["status"])
@@ -421,7 +431,7 @@ class TestResolvedSubmission:
         client.chat_postMessage.assert_not_called()
         client.chat_postEphemeral.assert_called_once()
 
-    def test_missing_captain_returns_error(self, incident):
+    def test_missing_captain_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -434,7 +444,7 @@ class TestResolvedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "captain_block" in call_kwargs["errors"]
 
-    def test_rejected_submission_creates_no_inline_tags(self, incident):
+    def test_rejected_submission_creates_no_inline_tags(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -452,13 +462,13 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_missing_description_succeeds(
         self,
-        mock_get_user,
-        mock_updated_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_updated_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -473,7 +483,7 @@ class TestResolvedSubmission:
         assert incident.status == IncidentStatus.DONE
         assert incident.description == ""
 
-    def test_missing_impact_summary_returns_error(self, incident):
+    def test_missing_impact_summary_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -486,7 +496,7 @@ class TestResolvedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "impact_summary_block" in call_kwargs["errors"]
 
-    def test_missing_impact_type_returns_error(self, incident):
+    def test_missing_impact_type_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -503,13 +513,13 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_missing_service_tier_succeeds(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
-        affected_service_tag,
-        affected_region_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
+        affected_service_tag: Tag,
+        affected_region_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -524,7 +534,7 @@ class TestResolvedSubmission:
         assert incident.status == IncidentStatus.DONE
         assert incident.service_tier is None
 
-    def test_missing_affected_service_returns_error(self, incident):
+    def test_missing_affected_service_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -537,7 +547,7 @@ class TestResolvedSubmission:
         assert call_kwargs["response_action"] == "errors"
         assert "affected_service_block" in call_kwargs["errors"]
 
-    def test_missing_affected_region_returns_error(self, incident):
+    def test_missing_affected_region_returns_error(self, incident: Incident):
         ack = MagicMock()
         client = MagicMock()
         body = {"user": {"id": "U_CAPTAIN"}}
@@ -554,11 +564,11 @@ class TestResolvedSubmission:
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
     def test_creates_tag_inline_from_resolved_submission(
         self,
-        mock_get_user,
-        mock_hook,
-        user,
-        incident,
-        impact_type_tag,
+        mock_get_user: MagicMock,
+        mock_hook: MagicMock,
+        user: User,
+        incident: Incident,
+        impact_type_tag: Tag,
     ):
         mock_get_user.return_value = user
         ack = MagicMock()
@@ -583,7 +593,9 @@ class TestResolvedSubmission:
         assert "ap-south-1" in incident.affected_region_tag_names
 
     @patch("firetower.slack_app.handlers.resolved.get_or_create_user_from_slack_id")
-    def test_captain_resolution_failure(self, mock_get_user, incident):
+    def test_captain_resolution_failure(
+        self, mock_get_user: MagicMock, incident: Incident
+    ):
         mock_get_user.return_value = None
         ack = MagicMock()
         client = MagicMock()
@@ -598,7 +610,7 @@ class TestResolvedSubmission:
         assert client.chat_postEphemeral.call_args[1]["user"] == "U_CAPTAIN"
 
     @patch("firetower.slack_app.handlers.resolved.get_incident_from_channel")
-    def test_db_error_posts_ephemeral_failure(self, mock_get_incident):
+    def test_db_error_posts_ephemeral_failure(self, mock_get_incident: MagicMock):
         # A DB failure must surface to the submitter (ephemerally), not vanish
         # behind a closed modal.
         mock_get_incident.side_effect = OperationalError("db down")

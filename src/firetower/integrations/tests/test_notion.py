@@ -1,7 +1,9 @@
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pytest_django import Settings
 
 from firetower.integrations.services.notion import (
     NotionService,
@@ -9,10 +11,11 @@ from firetower.integrations.services.notion import (
     _users_cache,
     extract_notion_page_id,
 )
+from firetower.testing import as_mock
 
 
 @pytest.fixture
-def notion():
+def notion() -> NotionService:
     svc = NotionService(
         integration_token="test-key",
         database_id="db-id",
@@ -23,7 +26,7 @@ def notion():
 
 
 @pytest.fixture
-def notion_with_troubleshooting():
+def notion_with_troubleshooting() -> NotionService:
     svc = NotionService(
         integration_token="test-key",
         database_id="db-id",
@@ -45,7 +48,7 @@ class TestExtractNotionPageId:
             "https://www.notion.so/sentry/Title-ABC123DEF456ABC123DEF456ABC123DE?pvs=4",
         ],
     )
-    def test_extracts_page_id(self, url):
+    def test_extracts_page_id(self, url: str):
         assert extract_notion_page_id(url) == "abc123de-f456-abc1-23de-f456abc123de"
 
     def test_returns_none_for_invalid_url(self):
@@ -54,7 +57,9 @@ class TestExtractNotionPageId:
 
 class TestPostmortemMetadata:
     @pytest.mark.parametrize("update", [False, True])
-    def test_sets_metadata_on_create_and_update(self, notion, update):
+    def test_sets_metadata_on_create_and_update(
+        self, notion: NotionService, update: bool
+    ):
         with patch.object(
             notion,
             "get_users",
@@ -72,10 +77,10 @@ class TestPostmortemMetadata:
             }
             if update:
                 notion.update_postmortem_page(page_id="page-id", **kwargs)
-                call = notion.client.pages.update
+                call = as_mock(notion.client).pages.update
             else:
                 notion.create_postmortem_page(**kwargs)
-                call = notion.client.pages.create
+                call = as_mock(notion.client).pages.create
 
         expected = {
             "properties": {
@@ -100,10 +105,12 @@ class TestPostmortemMetadata:
         else:
             expected["parent"] = {"database_id": "db-id"}
         call.assert_called_once_with(**expected)
-        notion.client.blocks.children.append.assert_not_called()
+        as_mock(notion.client).blocks.children.append.assert_not_called()
 
     @pytest.mark.parametrize("captain_email", [None, "unknown@sentry.io"])
-    def test_clears_stale_captain_and_severity(self, notion, captain_email):
+    def test_clears_stale_captain_and_severity(
+        self, notion: NotionService, captain_email: str | None
+    ):
         with patch.object(notion, "get_users", return_value={}):
             notion.update_postmortem_page(
                 page_id="page-id",
@@ -114,7 +121,7 @@ class TestPostmortemMetadata:
                 captain_email=captain_email,
             )
 
-        properties = notion.client.pages.update.call_args.kwargs["properties"]
+        properties = as_mock(notion.client).pages.update.call_args.kwargs["properties"]
         assert properties["Incident Captain"] == {"people": []}
         assert properties["Severity"] == {"select": None}
 
@@ -126,8 +133,8 @@ class TestGetUsers:
         yield
         _users_cache.pop("test-key", None)
 
-    def test_returns_email_to_user_map(self, notion):
-        notion.client.users.list.return_value = {
+    def test_returns_email_to_user_map(self, notion: NotionService):
+        as_mock(notion.client).users.list.return_value = {
             "results": [
                 {"person": {"email": "a@sentry.io"}, "name": "Alice", "id": "U1"},
                 {"person": {"email": "b@sentry.io"}, "name": "Bob", "id": "U2"},
@@ -143,8 +150,8 @@ class TestGetUsers:
             "b@sentry.io": {"name": "Bob", "id": "U2"},
         }
 
-    def test_paginates_until_no_next_cursor(self, notion):
-        notion.client.users.list.side_effect = [
+    def test_paginates_until_no_next_cursor(self, notion: NotionService):
+        as_mock(notion.client).users.list.side_effect = [
             {
                 "results": [
                     {"person": {"email": "a@sentry.io"}, "name": "Alice", "id": "U1"}
@@ -162,19 +169,24 @@ class TestGetUsers:
         users = notion.get_users()
 
         assert len(users) == 2
-        assert notion.client.users.list.call_count == 2
-        notion.client.users.list.assert_any_call(page_size=100, start_cursor="cursor1")
+        assert as_mock(notion.client).users.list.call_count == 2
+        as_mock(notion.client).users.list.assert_any_call(
+            page_size=100, start_cursor="cursor1"
+        )
 
-    def test_caches_result_on_second_call(self, notion):
-        notion.client.users.list.return_value = {"results": [], "next_cursor": None}
+    def test_caches_result_on_second_call(self, notion: NotionService):
+        as_mock(notion.client).users.list.return_value = {
+            "results": [],
+            "next_cursor": None,
+        }
 
         notion.get_users()
         notion.get_users()
 
-        notion.client.users.list.assert_called_once()
+        as_mock(notion.client).users.list.assert_called_once()
 
-    def test_module_cache_shared_across_instances(self, notion):
-        notion.client.users.list.return_value = {
+    def test_module_cache_shared_across_instances(self, notion: NotionService):
+        as_mock(notion.client).users.list.return_value = {
             "results": [
                 {"person": {"email": "a@sentry.io"}, "name": "Alice", "id": "U1"}
             ],
@@ -187,10 +199,10 @@ class TestGetUsers:
         second.client = MagicMock()
         second.get_users()
 
-        second.client.users.list.assert_not_called()
+        as_mock(second.client).users.list.assert_not_called()
 
-    def test_retries_transient_errors_mid_pagination(self, notion):
-        notion.client.users.list.side_effect = [
+    def test_retries_transient_errors_mid_pagination(self, notion: NotionService):
+        as_mock(notion.client).users.list.side_effect = [
             {
                 "results": [
                     {"person": {"email": "a@sentry.io"}, "name": "Alice", "id": "U1"}
@@ -210,10 +222,10 @@ class TestGetUsers:
             users = notion.get_users()
 
         assert len(users) == 2
-        assert notion.client.users.list.call_count == 3
+        assert as_mock(notion.client).users.list.call_count == 3
 
-    def test_raises_after_max_retries(self, notion):
-        notion.client.users.list.side_effect = [
+    def test_raises_after_max_retries(self, notion: NotionService):
+        as_mock(notion.client).users.list.side_effect = [
             {"results": [], "next_cursor": "cursor1"},
             Exception("502"),
             Exception("502"),
@@ -224,8 +236,8 @@ class TestGetUsers:
             with pytest.raises(Exception, match="502"):
                 notion.get_users()
 
-    def test_tolerates_user_with_missing_name(self, notion):
-        notion.client.users.list.return_value = {
+    def test_tolerates_user_with_missing_name(self, notion: NotionService):
+        as_mock(notion.client).users.list.return_value = {
             "results": [
                 {"person": {"email": "a@sentry.io"}, "id": "U1"},  # no "name" key
             ],
@@ -238,7 +250,7 @@ class TestGetUsers:
 
 
 class TestSendMarkdown:
-    def test_sends_insert_content_patch(self, notion):
+    def test_sends_insert_content_patch(self, notion: NotionService):
         with patch(
             "firetower.integrations.services.notion.requests.patch"
         ) as mock_patch:
@@ -256,7 +268,7 @@ class TestSendMarkdown:
             "insert_content": {"content": "# Hello"},
         }
 
-    def test_retries_on_failure_then_succeeds(self, notion):
+    def test_retries_on_failure_then_succeeds(self, notion: NotionService):
         mock_response = MagicMock(status_code=200)
         mock_response.raise_for_status = MagicMock()
 
@@ -271,7 +283,7 @@ class TestSendMarkdown:
         assert result is True
         assert mock_patch.call_count == 2
 
-    def test_returns_false_after_max_retries(self, notion):
+    def test_returns_false_after_max_retries(self, notion: NotionService):
         with patch(
             "firetower.integrations.services.notion.requests.patch"
         ) as mock_patch:
@@ -285,15 +297,17 @@ class TestSendMarkdown:
 
 
 class TestAppendChildren:
-    def test_returns_result_on_success(self, notion):
-        notion.client.blocks.children.append.return_value = {"results": [{"id": "b1"}]}
+    def test_returns_result_on_success(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.return_value = {
+            "results": [{"id": "b1"}]
+        }
 
         result = notion._append_children("block-id", [{"type": "paragraph"}])
 
         assert result == {"results": [{"id": "b1"}]}
 
-    def test_retries_on_failure_then_succeeds(self, notion):
-        notion.client.blocks.children.append.side_effect = [
+    def test_retries_on_failure_then_succeeds(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.side_effect = [
             Exception("rate limited"),
             {"results": []},
         ]
@@ -304,10 +318,12 @@ class TestAppendChildren:
             )
 
         assert result == {"results": []}
-        assert notion.client.blocks.children.append.call_count == 2
+        assert as_mock(notion.client).blocks.children.append.call_count == 2
 
-    def test_returns_none_after_max_retries(self, notion):
-        notion.client.blocks.children.append.side_effect = Exception("always fails")
+    def test_returns_none_after_max_retries(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.side_effect = Exception(
+            "always fails"
+        )
 
         with patch("firetower.integrations.services.notion.time.sleep"):
             result = notion._append_children(
@@ -315,7 +331,7 @@ class TestAppendChildren:
             )
 
         assert result is None
-        assert notion.client.blocks.children.append.call_count == 2
+        assert as_mock(notion.client).blocks.children.append.call_count == 2
 
 
 class TestMessageToBullet:
@@ -350,7 +366,7 @@ class TestMessageToBullet:
 
 
 class TestUploadFileToNotion:
-    def test_returns_upload_id_on_success(self, notion):
+    def test_returns_upload_id_on_success(self, notion: NotionService):
         create_response = MagicMock()
         create_response.json.return_value = {"id": "upload-123"}
         create_response.raise_for_status = MagicMock()
@@ -367,7 +383,7 @@ class TestUploadFileToNotion:
         assert "file_uploads" in create_call.args[0]
         assert "file_uploads/upload-123/send" in send_call.args[0]
 
-    def test_returns_none_when_create_fails(self, notion):
+    def test_returns_none_when_create_fails(self, notion: NotionService):
         with patch(
             "firetower.integrations.services.notion.requests.post",
             side_effect=Exception("500"),
@@ -376,7 +392,7 @@ class TestUploadFileToNotion:
 
         assert result is None
 
-    def test_returns_none_when_send_fails(self, notion):
+    def test_returns_none_when_send_fails(self, notion: NotionService):
         create_response = MagicMock()
         create_response.json.return_value = {"id": "upload-123"}
         create_response.raise_for_status = MagicMock()
@@ -389,7 +405,7 @@ class TestUploadFileToNotion:
 
 
 class TestCreateImageBlock:
-    def test_returns_image_block_on_success(self, notion):
+    def test_returns_image_block_on_success(self, notion: NotionService):
         with patch.object(notion, "_upload_file_to_notion", return_value="upload-abc"):
             block = notion._create_image_block(
                 {"data": b"PNG", "content_type": "image/png"}
@@ -400,7 +416,7 @@ class TestCreateImageBlock:
             "image": {"type": "file_upload", "file_upload": {"id": "upload-abc"}},
         }
 
-    def test_returns_none_when_upload_fails(self, notion):
+    def test_returns_none_when_upload_fails(self, notion: NotionService):
         with patch.object(notion, "_upload_file_to_notion", return_value=None):
             block = notion._create_image_block(
                 {"data": b"PNG", "content_type": "image/png"}
@@ -408,11 +424,13 @@ class TestCreateImageBlock:
 
         assert block is None
 
-    def test_returns_none_when_data_missing(self, notion):
+    def test_returns_none_when_data_missing(self, notion: NotionService):
         block = notion._create_image_block({"content_type": "image/png"})
         assert block is None
 
-    def test_adds_clickable_caption_when_source_url_present(self, notion):
+    def test_adds_clickable_caption_when_source_url_present(
+        self, notion: NotionService
+    ):
         with patch.object(notion, "_upload_file_to_notion", return_value="upload-abc"):
             block = notion._create_image_block(
                 {
@@ -422,6 +440,7 @@ class TestCreateImageBlock:
                 }
             )
 
+        assert block is not None
         caption = block["image"]["caption"]
         assert len(caption) == 1
         assert (
@@ -432,12 +451,13 @@ class TestCreateImageBlock:
             == "https://app.datadoghq.com/dashboard/abc"
         )
 
-    def test_omits_caption_when_source_url_empty(self, notion):
+    def test_omits_caption_when_source_url_empty(self, notion: NotionService):
         with patch.object(notion, "_upload_file_to_notion", return_value="upload-abc"):
             block = notion._create_image_block(
                 {"data": b"PNG", "content_type": "image/png", "source_url": ""}
             )
 
+        assert block is not None
         assert "caption" not in block["image"]
 
 
@@ -474,28 +494,28 @@ class TestRenderTemplate:
 
 
 class TestApplyTemplate:
-    def _make_append_response(self, block_id: str) -> dict:
+    def _make_append_response(self, block_id: str) -> dict[str, Any]:
         return {"results": [{"id": block_id}]}
 
-    def test_new_page_sends_markdown_then_slack_blocks(self, notion):
-        notion.client.blocks.children.append.return_value = self._make_append_response(
-            "toggle-id"
-        )
+    def test_new_page_sends_markdown_then_slack_blocks(self, notion: NotionService):
+        as_mock(
+            notion.client
+        ).blocks.children.append.return_value = self._make_append_response("toggle-id")
 
         with patch.object(notion, "_send_markdown", return_value=True) as mock_md:
             notion.apply_template("page-id", messages=[], update_slack=False)
 
         mock_md.assert_called_once_with("page-id", "# Template\n\nSome content.")
-        notion.client.blocks.children.append.assert_called_once()
-        toggle_block = notion.client.blocks.children.append.call_args.kwargs[
+        as_mock(notion.client).blocks.children.append.assert_called_once()
+        toggle_block = as_mock(notion.client).blocks.children.append.call_args.kwargs[
             "children"
         ][0]
         assert toggle_block["type"] == "toggle"
 
-    def test_raises_when_send_markdown_fails(self, notion):
-        notion.client.blocks.children.append.return_value = self._make_append_response(
-            "toggle-id"
-        )
+    def test_raises_when_send_markdown_fails(self, notion: NotionService):
+        as_mock(
+            notion.client
+        ).blocks.children.append.return_value = self._make_append_response("toggle-id")
 
         with (
             patch.object(notion, "_send_markdown", return_value=False),
@@ -503,7 +523,7 @@ class TestApplyTemplate:
         ):
             notion.apply_template("page-id", messages=[], update_slack=False)
 
-    def test_raises_when_toggle_creation_fails(self, notion):
+    def test_raises_when_toggle_creation_fails(self, notion: NotionService):
         with (
             patch.object(notion, "_send_markdown", return_value=True),
             patch.object(notion, "_append_children", return_value=None),
@@ -518,9 +538,9 @@ class TestApplyTemplate:
             template_markdown="# PM\n[Action Items]({linear_url})",
         )
         svc.client = MagicMock()
-        svc.client.blocks.children.append.return_value = self._make_append_response(
-            "toggle-id"
-        )
+        as_mock(
+            svc.client
+        ).blocks.children.append.return_value = self._make_append_response("toggle-id")
         incident = MagicMock()
         incident.external_links_dict = {
             "linear": "https://linear.app/team/issue/INC-42"
@@ -535,18 +555,18 @@ class TestApplyTemplate:
             "page-id", "# PM\n[Action Items](https://linear.app/team/issue/INC-42)"
         )
 
-    def test_update_slack_skips_markdown_template(self, notion):
-        notion.client.blocks.children.append.return_value = self._make_append_response(
-            "toggle-id"
-        )
+    def test_update_slack_skips_markdown_template(self, notion: NotionService):
+        as_mock(
+            notion.client
+        ).blocks.children.append.return_value = self._make_append_response("toggle-id")
 
         with patch.object(notion, "_send_markdown", return_value=True) as mock_md:
             notion.apply_template("page-id", messages=[], update_slack=True)
 
         mock_md.assert_not_called()
 
-    def test_appends_replies_as_children_of_parent_bullet(self, notion):
-        notion.client.blocks.children.append.side_effect = [
+    def test_appends_replies_as_children_of_parent_bullet(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             {"results": [{"id": "bullet-id"}]},
             {"results": [{"id": "reply-id"}]},
@@ -570,11 +590,13 @@ class TestApplyTemplate:
         with patch.object(notion, "_send_markdown", return_value=True):
             notion.apply_template("page-id", messages=messages, update_slack=True)
 
-        reply_call = notion.client.blocks.children.append.call_args_list[2]
+        reply_call = as_mock(notion.client).blocks.children.append.call_args_list[2]
         assert reply_call.kwargs["block_id"] == "bullet-id"
 
-    def test_appends_images_before_replies_as_children_of_bullet(self, notion):
-        notion.client.blocks.children.append.side_effect = [
+    def test_appends_images_before_replies_as_children_of_bullet(
+        self, notion: NotionService
+    ):
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             {"results": [{"id": "bullet-id"}]},
             {"results": [{"id": "children-id"}]},
@@ -605,14 +627,14 @@ class TestApplyTemplate:
         ):
             notion.apply_template("page-id", messages=messages, update_slack=True)
 
-        children_call = notion.client.blocks.children.append.call_args_list[2]
+        children_call = as_mock(notion.client).blocks.children.append.call_args_list[2]
         assert children_call.kwargs["block_id"] == "bullet-id"
         appended = children_call.kwargs["children"]
         assert appended[0]["type"] == "image"
         assert appended[1]["type"] == "bulleted_list_item"
 
-    def test_skips_failed_image_uploads(self, notion):
-        notion.client.blocks.children.append.side_effect = [
+    def test_skips_failed_image_uploads(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             {"results": [{"id": "bullet-id"}]},
         ]
@@ -633,10 +655,10 @@ class TestApplyTemplate:
             notion.apply_template("page-id", messages=messages, update_slack=True)
 
         # Only 2 appends: toggle creation + bullet batch. No children call since image failed.
-        assert notion.client.blocks.children.append.call_count == 2
+        assert as_mock(notion.client).blocks.children.append.call_count == 2
 
-    def test_batches_children_at_block_limit(self, notion):
-        notion.client.blocks.children.append.side_effect = [
+    def test_batches_children_at_block_limit(self, notion: NotionService):
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             {"results": [{"id": "bullet-id"}]},
             {"results": []},
@@ -661,27 +683,29 @@ class TestApplyTemplate:
             notion.apply_template("page-id", messages=messages, update_slack=True)
 
         # 4 total: toggle, bullet batch, first 85 replies, last 5 replies
-        assert notion.client.blocks.children.append.call_count == 4
+        assert as_mock(notion.client).blocks.children.append.call_count == 4
         assert (
             len(
-                notion.client.blocks.children.append.call_args_list[2].kwargs[
-                    "children"
-                ]
+                as_mock(notion.client)
+                .blocks.children.append.call_args_list[2]
+                .kwargs["children"]
             )
             == 85
         )
         assert (
             len(
-                notion.client.blocks.children.append.call_args_list[3].kwargs[
-                    "children"
-                ]
+                as_mock(notion.client)
+                .blocks.children.append.call_args_list[3]
+                .kwargs["children"]
             )
             == 5
         )
 
-    def test_logs_warning_when_notion_returns_fewer_ids_than_batch(self, notion):
+    def test_logs_warning_when_notion_returns_fewer_ids_than_batch(
+        self, notion: NotionService
+    ):
         # Notion returns 1 block ID for a batch of 2 bullets.
-        notion.client.blocks.children.append.side_effect = [
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             {"results": [{"id": "bullet-1"}]},  # only 1 result for 2 bullets
             {"results": []},  # reply append for bullet-1
@@ -725,12 +749,12 @@ class TestApplyTemplate:
         warning_args = [call[0][0] for call in mock_logger.warning.call_args_list]
         assert any("block IDs" in msg for msg in warning_args)
         # Only bullet-1's reply is appended; msg2's reply is skipped (no block ID).
-        assert notion.client.blocks.children.append.call_count == 3
+        assert as_mock(notion.client).blocks.children.append.call_count == 3
 
     def test_aborts_and_logs_error_when_create_slack_content_makes_no_progress(
-        self, notion
+        self, notion: NotionService
     ):
-        notion.client.blocks.children.append.return_value = {
+        as_mock(notion.client).blocks.children.append.return_value = {
             "results": [{"id": "toggle-id"}]
         }
         messages = [
@@ -755,11 +779,11 @@ class TestApplyTemplate:
         error_args = [call[0][0] for call in mock_logger.error.call_args_list]
         assert any("no progress" in msg for msg in error_args)
         # append called once for the toggle; never called again for bullets
-        assert notion.client.blocks.children.append.call_count == 1
+        assert as_mock(notion.client).blocks.children.append.call_count == 1
 
-    def test_logs_warning_when_batch_append_returns_none(self, notion):
+    def test_logs_warning_when_batch_append_returns_none(self, notion: NotionService):
         # Toggle append succeeds; bullet batch append exhausts retries → None
-        notion.client.blocks.children.append.side_effect = [
+        as_mock(notion.client).blocks.children.append.side_effect = [
             {"results": [{"id": "toggle-id"}]},
             None,
         ]
@@ -784,8 +808,10 @@ class TestApplyTemplate:
 
 
 class TestCreateTroubleshootingPage:
-    def test_creates_page_with_correct_properties(self, notion_with_troubleshooting):
-        notion_with_troubleshooting.client.pages.create.return_value = {
+    def test_creates_page_with_correct_properties(
+        self, notion_with_troubleshooting: NotionService
+    ):
+        as_mock(notion_with_troubleshooting.client).pages.create.return_value = {
             "id": "page-123",
             "url": "https://notion.so/page-123",
         }
@@ -798,7 +824,9 @@ class TestCreateTroubleshootingPage:
             )
 
         assert result["url"] == "https://notion.so/page-123"
-        call_kwargs = notion_with_troubleshooting.client.pages.create.call_args.kwargs
+        call_kwargs = as_mock(
+            notion_with_troubleshooting.client
+        ).pages.create.call_args.kwargs
         assert call_kwargs["parent"] == {"database_id": "ts-db-id"}
         props = call_kwargs["properties"]
         assert props["Name"]["title"][0]["text"]["content"] == (
@@ -807,8 +835,10 @@ class TestCreateTroubleshootingPage:
         assert props["Incident"]["select"]["name"] == "INC-2001"
         assert props["Jira"]["url"] == "https://firetower.example.com/INC-2001"
 
-    def test_applies_template_markdown(self, notion_with_troubleshooting):
-        notion_with_troubleshooting.client.pages.create.return_value = {
+    def test_applies_template_markdown(
+        self, notion_with_troubleshooting: NotionService
+    ):
+        as_mock(notion_with_troubleshooting.client).pages.create.return_value = {
             "id": "page-123",
             "url": "https://notion.so/page-123",
         }
@@ -825,9 +855,9 @@ class TestCreateTroubleshootingPage:
             "# Troubleshooting\n\nSymptoms | Hypothesis | Actions",
         )
 
-    def test_skips_template_when_not_configured(self, notion):
+    def test_skips_template_when_not_configured(self, notion: NotionService):
         notion.troubleshooting_database_id = "ts-db-id"
-        notion.client.pages.create.return_value = {
+        as_mock(notion.client).pages.create.return_value = {
             "id": "page-123",
             "url": "https://notion.so/page-123",
         }
@@ -839,14 +869,16 @@ class TestCreateTroubleshootingPage:
 
         mock_md.assert_not_called()
 
-    def test_raises_when_database_id_not_configured(self, notion):
+    def test_raises_when_database_id_not_configured(self, notion: NotionService):
         with pytest.raises(ValueError, match="not configured"):
             notion.create_troubleshooting_page(
                 "INC-2001", "https://firetower.example.com/INC-2001"
             )
 
-    def test_logs_error_when_template_fails(self, notion_with_troubleshooting):
-        notion_with_troubleshooting.client.pages.create.return_value = {
+    def test_logs_error_when_template_fails(
+        self, notion_with_troubleshooting: NotionService
+    ):
+        as_mock(notion_with_troubleshooting.client).pages.create.return_value = {
             "id": "page-123",
             "url": "https://notion.so/page-123",
         }
@@ -867,34 +899,34 @@ class TestCreateTroubleshootingPage:
 
 
 class TestIsTroubleshootingConfigured:
-    def test_true_when_configured(self, settings):
+    def test_true_when_configured(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "token",
             "TROUBLESHOOTING_DATABASE_ID": "db-id",
         }
         assert NotionService.is_troubleshooting_configured() is True
 
-    def test_false_when_no_token(self, settings):
+    def test_false_when_no_token(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "",
             "TROUBLESHOOTING_DATABASE_ID": "db-id",
         }
         assert NotionService.is_troubleshooting_configured() is False
 
-    def test_false_when_no_database_id(self, settings):
+    def test_false_when_no_database_id(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "token",
             "TROUBLESHOOTING_DATABASE_ID": "",
         }
         assert NotionService.is_troubleshooting_configured() is False
 
-    def test_false_when_notion_not_configured(self, settings):
+    def test_false_when_notion_not_configured(self, settings: Settings):
         settings.NOTION = None
         assert NotionService.is_troubleshooting_configured() is False
 
 
 class TestForTroubleshooting:
-    def test_returns_service_when_configured(self, settings):
+    def test_returns_service_when_configured(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "token",
             "TROUBLESHOOTING_DATABASE_ID": "ts-db-id",
@@ -905,7 +937,7 @@ class TestForTroubleshooting:
         assert svc.troubleshooting_database_id == "ts-db-id"
         assert svc.troubleshooting_template_markdown == "# Template"
 
-    def test_works_without_postmortem_database_id(self, settings):
+    def test_works_without_postmortem_database_id(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "token",
             "TROUBLESHOOTING_DATABASE_ID": "ts-db-id",
@@ -914,19 +946,19 @@ class TestForTroubleshooting:
         assert svc is not None
         assert svc.database_id == ""
 
-    def test_returns_none_when_no_token(self, settings):
+    def test_returns_none_when_no_token(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "",
             "TROUBLESHOOTING_DATABASE_ID": "ts-db-id",
         }
         assert NotionService.for_troubleshooting() is None
 
-    def test_returns_none_when_no_troubleshooting_db(self, settings):
+    def test_returns_none_when_no_troubleshooting_db(self, settings: Settings):
         settings.NOTION = {
             "INTEGRATION_TOKEN": "token",
         }
         assert NotionService.for_troubleshooting() is None
 
-    def test_returns_none_when_notion_not_configured(self, settings):
+    def test_returns_none_when_notion_not_configured(self, settings: Settings):
         settings.NOTION = None
         assert NotionService.for_troubleshooting() is None

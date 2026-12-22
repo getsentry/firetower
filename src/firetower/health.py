@@ -9,10 +9,10 @@ import logging
 from datadog import statsd
 from django.conf import settings
 from django.db import connection
-from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 logger = logging.getLogger(__name__)
 
@@ -25,75 +25,77 @@ def check_database() -> bool:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
         return True
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - any failure means the database is unhealthy
         logger.error("Database health check failed", extra={"error": str(e)})
         return False
 
 
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def readiness_check(request: Request) -> Response:
-    """
-    Readiness probe endpoint that checks if the service can accept traffic.
+class ReadinessCheckView(APIView):
+    permission_classes = (AllowAny,)
 
-    This endpoint:
-    - Checks database connectivity
-    - Reports availability to Datadog as a gauge metric (1=available, 0=unavailable)
-    - Returns 200 if healthy, 503 if not ready
-    """
-    checks = {
-        "database": check_database(),
-    }
+    def get(self, request: Request) -> Response:
+        """
+        Readiness probe endpoint that checks if the service can accept traffic.
 
-    is_ready = all(check for check in checks.values())
-    status_code = 200 if is_ready else 503
+        This endpoint:
+        - Checks database connectivity
+        - Reports availability to Datadog as a gauge metric (1=available, 0=unavailable)
+        - Returns 200 if healthy, 503 if not ready
+        """
+        checks = {
+            "database": check_database(),
+        }
 
-    # Report availability to Datadog as a gauge metric
-    # 1 = service is available, 0 = service is unavailable
-    availability_value = 1 if is_ready else 0
+        is_ready = all(check for check in checks.values())
+        status_code = 200 if is_ready else 503
 
-    try:
-        statsd.gauge(
-            "firetower.ready",
-            availability_value,
-            tags=[
-                f"environment:{getattr(settings, 'DJANGO_ENV', 'dev')}",
-                f"status:{'ready' if is_ready else 'not_ready'}",
-            ],
-        )
-        logger.info(
-            "Readiness check completed",
-            extra={
-                "is_ready": is_ready,
-                "availability_metric": availability_value,
+        # Report availability to Datadog as a gauge metric
+        # 1 = service is available, 0 = service is unavailable
+        availability_value = 1 if is_ready else 0
+
+        try:
+            statsd.gauge(
+                "firetower.ready",
+                availability_value,
+                tags=[
+                    f"environment:{getattr(settings, 'DJANGO_ENV', 'dev')}",
+                    f"status:{'ready' if is_ready else 'not_ready'}",
+                ],
+            )
+            logger.info(
+                "Readiness check completed",
+                extra={
+                    "is_ready": is_ready,
+                    "availability_metric": availability_value,
+                },
+            )
+        except Exception as e:  # noqa: BLE001 - metric emission must not fail the probe
+            logger.error(
+                "Failed to send Datadog metric",
+                extra={"error": str(e)},
+            )
+
+        response_data = {
+            "status": "ready" if is_ready else "not_ready",
+            "checks": {
+                name: {
+                    "status": "pass" if passed else "fail",
+                }
+                for name, passed in checks.items()
             },
-        )
-    except Exception as e:
-        logger.error(
-            "Failed to send Datadog metric",
-            extra={"error": str(e)},
-        )
+        }
 
-    response_data = {
-        "status": "ready" if is_ready else "not_ready",
-        "checks": {
-            name: {
-                "status": "pass" if passed else "fail",
-            }
-            for name, passed in checks.items()
-        },
-    }
-
-    return Response(response_data, status=status_code)
+        return Response(response_data, status=status_code)
 
 
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def liveness_check(request: Request) -> Response:
-    """
-    Liveness probe endpoint that checks if the service is running.
+class LivenessCheckView(APIView):
+    permission_classes = (AllowAny,)
 
-    This is a simple check that returns 200 if the application is responsive.
-    It does not check external dependencies.
-    """
-    return Response({"status": "alive"}, status=200)
+    def get(self, request: Request) -> Response:
+        """
+        Liveness probe endpoint that checks if the service is running.
+
+        This is a simple check that returns 200 if the application is responsive.
+        It does not check external dependencies.
+        """
+        return Response({"status": "alive"}, status=200)

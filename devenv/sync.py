@@ -132,7 +132,7 @@ Then, use it to run sync this time:
                 (
                     "uv",
                     "sync",
-                    "--frozen",
+                    "--locked",
                     "--quiet",
                     "--active",
                 ),

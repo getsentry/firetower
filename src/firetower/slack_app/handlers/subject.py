@@ -9,7 +9,11 @@ logger = logging.getLogger(__name__)
 
 
 def handle_subject_command(
-    ack: Any, body: dict, command: dict, respond: Any, new_subject: str
+    ack: Any,
+    body: dict[str, Any],
+    command: dict[str, Any],
+    respond: Any,
+    new_subject: str,
 ) -> None:
     ack()
     channel_id = body.get("channel_id", "")

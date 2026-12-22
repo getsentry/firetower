@@ -1,17 +1,21 @@
+from typing import Any
 from unittest.mock import patch
 
 import pytest
+from pytest_django import Settings
 
 from firetower.integrations.services.linear import LinearService
 
 
 @pytest.fixture
-def service(settings):
+def service(settings: Settings) -> LinearService:
     settings.LINEAR = {"API_KEY": "test"}
     return LinearService()
 
 
-def page(issues, has_next=False, cursor=None):
+def page(
+    issues: list[dict[str, Any]], has_next: bool = False, cursor: str | None = None
+) -> dict[str, Any]:
     return {
         "issues": {
             "nodes": issues,
@@ -20,7 +24,9 @@ def page(issues, has_next=False, cursor=None):
     }
 
 
-def test_filters_by_child_team_parent_team_number_and_existing_comments(service):
+def test_filters_by_child_team_parent_team_number_and_existing_comments(
+    service: LinearService,
+):
     with patch.object(service, "_graphql", return_value=page([])) as graphql:
         assert service.get_misfiled_action_items("team-id", "reminder-marker") == []
 
@@ -42,7 +48,7 @@ def test_filters_by_child_team_parent_team_number_and_existing_comments(service)
     assert "displayName" in query
 
 
-def test_paginates_all_candidates_before_posting(service):
+def test_paginates_all_candidates_before_posting(service: LinearService):
     first = {"id": "issue-1", "creator": None}
     second = {"id": "issue-2", "creator": {"id": "user-1", "displayName": "Name"}}
     with patch.object(
@@ -56,12 +62,14 @@ def test_paginates_all_candidates_before_posting(service):
 
 
 @pytest.mark.parametrize("response", [None, {}, {"issues": None}])
-def test_returns_none_when_query_fails(service, response):
+def test_returns_none_when_query_fails(
+    service: LinearService, response: dict[str, None] | None
+):
     with patch.object(service, "_graphql", return_value=response):
         assert service.get_misfiled_action_items("team-id", "marker") is None
 
 
-def test_does_not_return_partial_results_on_failure(service):
+def test_does_not_return_partial_results_on_failure(service: LinearService):
     with patch.object(
         service,
         "_graphql",
@@ -71,7 +79,9 @@ def test_does_not_return_partial_results_on_failure(service):
 
 
 @pytest.mark.parametrize("cursor", [None, "cursor-1"])
-def test_fails_closed_when_pagination_cannot_advance(service, cursor, caplog):
+def test_fails_closed_when_pagination_cannot_advance(
+    service: LinearService, cursor: str | None, caplog: pytest.LogCaptureFixture
+):
     with (
         patch.object(
             service,
@@ -86,7 +96,7 @@ def test_fails_closed_when_pagination_cannot_advance(service, cursor, caplog):
     assert all(record.levelname == "INFO" for record in caplog.records)
 
 
-def test_returns_fetched_batch_at_page_limit(service):
+def test_returns_fetched_batch_at_page_limit(service: LinearService):
     issues = [{"id": f"issue-{i}"} for i in range(1250)]
     with patch.object(
         service,
@@ -100,7 +110,7 @@ def test_returns_fetched_batch_at_page_limit(service):
     assert graphql.call_count == 25
 
 
-def test_starts_a_fresh_sweep_on_next_call(service):
+def test_starts_a_fresh_sweep_on_next_call(service: LinearService):
     first_batch = [{"id": f"issue-{i}"} for i in range(25)]
     remaining = [{"id": "remaining-issue"}]
     with patch.object(
@@ -121,7 +131,9 @@ def test_starts_a_fresh_sweep_on_next_call(service):
 
 
 @pytest.mark.parametrize("comment_id", [None, "stable-comment-id"])
-def test_passes_optional_comment_id_without_retrying_mutation(service, comment_id):
+def test_passes_optional_comment_id_without_retrying_mutation(
+    service: LinearService, comment_id: str | None
+):
     with patch.object(
         service, "_graphql", return_value={"commentCreate": {"success": True}}
     ) as graphql:

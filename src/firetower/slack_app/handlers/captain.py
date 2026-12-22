@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfileType, get_external_profile
 from firetower.auth.services import get_or_create_user_from_slack_id
 from firetower.incidents.serializers import IncidentWriteSerializer
 from firetower.integrations.services import SlackService
@@ -12,8 +12,8 @@ logger = logging.getLogger(__name__)
 
 def _build_captain_modal(
     incident_number: str, channel_id: str, captain_slack_id: str | None
-) -> dict:
-    captain_element: dict = {
+) -> dict[str, Any]:
+    captain_element: dict[str, Any] = {
         "type": "users_select",
         "action_id": "captain_select",
         "placeholder": {"type": "plain_text", "text": "Select incident captain"},
@@ -40,7 +40,9 @@ def _build_captain_modal(
     }
 
 
-def handle_captain_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_captain_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)
@@ -55,9 +57,9 @@ def handle_captain_command(ack: Any, body: dict, command: dict, respond: Any) ->
 
     captain_slack_id = None
     if incident.captain:
-        slack_profile = incident.captain.external_profiles.filter(
-            type=ExternalProfileType.SLACK
-        ).first()
+        slack_profile = get_external_profile(
+            incident.captain, ExternalProfileType.SLACK
+        )
         if slack_profile:
             captain_slack_id = slack_profile.external_id
 
@@ -71,7 +73,9 @@ def handle_captain_command(ack: Any, body: dict, command: dict, respond: Any) ->
     )
 
 
-def handle_captain_submission(ack: Any, body: dict, view: dict, client: Any) -> None:
+def handle_captain_submission(
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
+) -> None:
     values = view.get("state", {}).get("values", {})
     channel_id = view.get("private_metadata", "")
 

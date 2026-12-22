@@ -1,8 +1,11 @@
 src = ["src"]
 exclude = ["frontend/node_modules/*"]
+target-version = "py313"
+preview = false
+fix = false
+unsafe-fixes = false
 
 [lint]
-per-file-ignores = {"devenv/*" = ["T201", "PLC0415"], "manage.py" = ["PLC0415"]}
 
 # https://docs.astral.sh/ruff/rules/
 select = [
@@ -18,7 +21,34 @@ select = [
     "T20",   # flake8-print - print statements
     "UP",    # pyupgrade - force modern idioms
     "W",     # pycodestyle - warning rules
+    "B", "BLE001", "YTT",
+    "ANN001", "ANN002", "ANN003", "ANN201",
+    "DTZ003", "DTZ004",
+    "LOG001", "LOG002", "LOG009", "LOG014",
+    "G010", "G101", "G201", "G202",
+    "PIE794", "PIE796",
+    "SIM107", "SIM115", "SIM220", "SIM221", "SIM222", "SIM223",
+    "TC004", "TC005", "TC007", "TC010",
+    "RUF006", "RUF008", "RUF009", "RUF012", "RUF013",
+    "RUF016", "RUF017", "RUF018", "RUF020", "RUF024",
+    "RUF026", "RUF030", "RUF032", "RUF033", "RUF034",
+    "RUF040", "RUF048", "RUF049", "RUF053", "RUF060",
+    "RUF063", "RUF068", "RUF071", "RUF100", "RUF101",
+    "RUF102", "RUF103", "RUF104", "RUF200",
+    "S113", "S306", "S323", "S501", "S506", "S507",
 ]
 ignore = [
     "E501",  # Line too long
+    "B007", "B009", "B010", "B011", "B013", "B028", "B034",
+    "B904", "B905", "B911", "B912",
 ]
+
+[lint.flake8-annotations]
+suppress-dummy-args = true
+suppress-none-returning = true
+
+[lint.per-file-ignores]
+"devenv/*" = ["T201", "PLC0415"]
+"manage.py" = ["PLC0415"]
+# Django generates Migration.dependencies and Migration.operations as class-level lists.
+"src/firetower/*/migrations/*" = ["RUF012"]

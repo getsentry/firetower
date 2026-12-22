@@ -2,6 +2,8 @@
 
 import asyncio
 import re
+from collections.abc import Callable
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,14 +17,14 @@ from firetower.mcp_server import firetower, tools
 
 
 @pytest.fixture
-def gate_spy(monkeypatch):
+def gate_spy(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the Sentry-account gate with a no-op spy so we can assert it ran."""
     spy = MagicMock()
     monkeypatch.setattr(tools, "require_sentry_account", spy)
     return spy
 
 
-def test_audit_logs_structured_immutable_identity(monkeypatch):
+def test_audit_logs_structured_immutable_identity(monkeypatch: pytest.MonkeyPatch):
     log = MagicMock()
     monkeypatch.setattr(tools.logger, "info", log)
     monkeypatch.setattr(tools, "requester_email", lambda: "user@sentry.io")
@@ -43,7 +45,9 @@ def test_audit_logs_structured_immutable_identity(monkeypatch):
 
 
 @pytest.mark.parametrize("incident_id", ["INC-2000", "TESTINC-2239"])
-def test_get_incident_calls_sdk(monkeypatch, gate_spy, incident_id):
+def test_get_incident_calls_sdk(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, incident_id: str
+):
     client = MagicMock()
     client.get_incident.return_value = {"id": incident_id}
     client.get_incident_action_items.return_value = [
@@ -62,7 +66,9 @@ def test_get_incident_calls_sdk(monkeypatch, gate_spy, incident_id):
     client.get_incident_timeline.assert_called_once_with(incident_id)
 
 
-def test_get_incident_projects_selected_fields(monkeypatch, gate_spy):
+def test_get_incident_projects_selected_fields(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.get_incident.return_value = {
         "id": "INC-2000",
@@ -79,7 +85,9 @@ def test_get_incident_projects_selected_fields(monkeypatch, gate_spy):
     client.get_incident_timeline.assert_not_called()
 
 
-def test_get_incident_projects_action_items(monkeypatch, gate_spy):
+def test_get_incident_projects_action_items(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.get_incident.return_value = {"id": "INC-2000", "severity": "P1"}
     client.get_incident_action_items.return_value = [
@@ -106,7 +114,9 @@ def test_get_incident_projects_action_items(monkeypatch, gate_spy):
     client.get_incident_timeline.assert_not_called()
 
 
-def test_get_incident_projects_timeline(monkeypatch, gate_spy):
+def test_get_incident_projects_timeline(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.get_incident.return_value = {"id": "INC-2000", "severity": "P1"}
     client.get_incident_timeline.return_value = [
@@ -139,7 +149,10 @@ def test_get_incident_projects_timeline(monkeypatch, gate_spy):
     ],
 )
 def test_get_incident_rejects_invalid_fields_before_audit_or_sdk(
-    monkeypatch, gate_spy, fields, message
+    monkeypatch: pytest.MonkeyPatch,
+    gate_spy: MagicMock,
+    fields: list[Any],
+    message: str,
 ):
     audit = MagicMock()
     get_client = MagicMock()
@@ -169,7 +182,7 @@ def test_get_incident_rejects_invalid_fields_before_audit_or_sdk(
     ],
 )
 def test_get_incident_rejects_invalid_ids_before_audit_or_sdk(
-    monkeypatch, gate_spy, incident_id
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, incident_id: str
 ):
     audit = MagicMock()
     get_client = MagicMock()
@@ -184,7 +197,9 @@ def test_get_incident_rejects_invalid_ids_before_audit_or_sdk(
     get_client.assert_not_called()
 
 
-def test_list_incidents_forwards_filters(monkeypatch, gate_spy):
+def test_list_incidents_forwards_filters(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.list_incidents.return_value = {"count": 0, "results": []}
     monkeypatch.setattr(firetower, "get_client", lambda: client)
@@ -230,12 +245,12 @@ def test_list_incidents_forwards_filters(monkeypatch, gate_spy):
     ],
 )
 def test_list_incidents_limits_results(
-    monkeypatch,
-    gate_spy,
-    kwargs,
-    expected_count,
-    expected_limit,
-    expected_has_more,
+    monkeypatch: pytest.MonkeyPatch,
+    gate_spy: MagicMock,
+    kwargs: dict[str, Any],
+    expected_count: int,
+    expected_limit: int,
+    expected_has_more: bool,
 ):
     incidents = [{"id": f"INC-{number}"} for number in range(15, 0, -1)]
     client = MagicMock()
@@ -258,7 +273,9 @@ def test_list_incidents_limits_results(
     }
 
 
-def test_list_incidents_projects_selected_fields(monkeypatch, gate_spy):
+def test_list_incidents_projects_selected_fields(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.list_incidents.return_value = {
         "count": 1,
@@ -295,7 +312,10 @@ def test_list_incidents_projects_selected_fields(monkeypatch, gate_spy):
     ],
 )
 def test_list_incidents_rejects_invalid_fields_before_audit_or_sdk(
-    monkeypatch, gate_spy, fields, message
+    monkeypatch: pytest.MonkeyPatch,
+    gate_spy: MagicMock,
+    fields: list[Any],
+    message: str,
 ):
     audit = MagicMock()
     get_client = MagicMock()
@@ -310,7 +330,9 @@ def test_list_incidents_rejects_invalid_fields_before_audit_or_sdk(
     get_client.assert_not_called()
 
 
-def test_list_incidents_uses_limit_sized_logical_pages(monkeypatch, gate_spy):
+def test_list_incidents_uses_limit_sized_logical_pages(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     incidents = [{"id": f"INC-{number}"} for number in range(100, 50, -1)]
     client = MagicMock()
     client.list_incidents.return_value = {
@@ -334,7 +356,9 @@ def test_list_incidents_uses_limit_sized_logical_pages(monkeypatch, gate_spy):
     assert client.list_incidents.call_args.kwargs["page"] == 1
 
 
-def test_list_incidents_fetches_additional_pages_for_large_limit(monkeypatch, gate_spy):
+def test_list_incidents_fetches_additional_pages_for_large_limit(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     incidents = [{"id": f"INC-{number}"} for number in range(100, 0, -1)]
     client = MagicMock()
     client.list_incidents.side_effect = [
@@ -371,7 +395,7 @@ def test_list_incidents_fetches_additional_pages_for_large_limit(monkeypatch, ga
 
 @pytest.mark.parametrize("limit", [0, -1, 101])
 def test_list_incidents_rejects_invalid_limit_before_audit_or_sdk(
-    monkeypatch, gate_spy, limit
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, limit: int
 ):
     audit = MagicMock()
     get_client = MagicMock()
@@ -388,7 +412,7 @@ def test_list_incidents_rejects_invalid_limit_before_audit_or_sdk(
 
 @pytest.mark.parametrize("page", [0, -1])
 def test_list_incidents_rejects_invalid_page_before_audit_or_sdk(
-    monkeypatch, gate_spy, page
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, page: int
 ):
     audit = MagicMock()
     get_client = MagicMock()
@@ -410,7 +434,9 @@ def test_list_incidents_rejects_invalid_page_before_audit_or_sdk(
         tools.list_incidents,
     ],
 )
-def test_tools_invoke_gate(monkeypatch, gate_spy, call):
+def test_tools_invoke_gate(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, call: Callable[[], object]
+):
     # Deleting the require_sentry_account() call in a tool must fail this test.
     client = MagicMock()
     client.list_incidents.return_value = {"count": 0, "results": []}
@@ -420,7 +446,9 @@ def test_tools_invoke_gate(monkeypatch, gate_spy, call):
 
 
 @pytest.mark.parametrize("status_code", [401, 403, 404, 500, None])
-def test_get_incident_sanitizes_errors(monkeypatch, gate_spy, status_code):
+def test_get_incident_sanitizes_errors(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock, status_code: int | None
+):
     client = MagicMock()
     client.get_incident.side_effect = FiretowerError(
         "Firetower API error (404): {secret IAP/Django body}",
@@ -436,7 +464,9 @@ def test_get_incident_sanitizes_errors(monkeypatch, gate_spy, status_code):
     assert "secret" not in str(exc.value)
 
 
-def test_list_incidents_sanitizes_errors(monkeypatch, gate_spy):
+def test_list_incidents_sanitizes_errors(
+    monkeypatch: pytest.MonkeyPatch, gate_spy: MagicMock
+):
     client = MagicMock()
     client.list_incidents.side_effect = FiretowerError(
         "Firetower API error (403): {raw body}", status_code=403
@@ -484,7 +514,7 @@ def test_tool_schemas_expose_allowed_values_and_pagination_constraints():
     list_properties = list_tool.parameters["properties"]
     detail_properties = registered_tools["get_incident"].parameters["properties"]
 
-    def array_variant(property_schema):
+    def array_variant(property_schema: dict[str, Any]):
         return next(
             variant
             for variant in property_schema["anyOf"]

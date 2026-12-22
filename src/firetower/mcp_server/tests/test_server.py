@@ -162,7 +162,9 @@ def test_server_uses_configured_logger_namespace():
     assert server.logger.name == "firetower.mcp_server.server"
 
 
-def test_main_configures_audit_logging_and_disables_access_logs(monkeypatch):
+def test_main_configures_audit_logging_and_disables_access_logs(
+    monkeypatch: pytest.MonkeyPatch,
+):
     config = MagicMock(host="0.0.0.0", port=8080)
     mcp = MagicMock()
     configure_logging = MagicMock()

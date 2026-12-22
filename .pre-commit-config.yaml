@@ -21,7 +21,7 @@ repos:
     hooks:
       - id: pyupgrade
         name: pyupgrade
-        entry: pyupgrade
+        entry: uv run --locked pyupgrade
         args: ["--py313-plus"]
         language: system
         types: [python]
@@ -29,21 +29,28 @@ repos:
       # but we let pre-commit take care of the file filtering.
       - id: ruff-format
         name: ruff format
-        entry: ruff format
+        entry: uv run --locked ruff format
         language: system
         types_or: [python, pyi]
         require_serial: true
       - id: ruff-check
         name: ruff check
-        entry: ruff check --fix
+        entry: uv run --locked ruff check --fix
         language: system
         types_or: [python, pyi]
         require_serial: true
       - id: mypy
         name: mypy
-        entry: mypy src
+        entry: uv run --locked --group mcp mypy src
         language: system
         types: [python]
+        require_serial: true
+        pass_filenames: false
+      - id: ty
+        name: ty
+        entry: uv run --locked --group mcp ty check
+        language: system
+        types_or: [python, pyi]
         require_serial: true
         pass_filenames: false
       - id: check-mypy-bypass

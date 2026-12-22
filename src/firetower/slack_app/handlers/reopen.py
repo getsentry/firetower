@@ -9,7 +9,9 @@ from firetower.slack_app.handlers.utils import get_incident_from_channel
 logger = logging.getLogger(__name__)
 
 
-def handle_reopen_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_reopen_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     channel_id = body.get("channel_id", "")
     incident = get_incident_from_channel(channel_id)

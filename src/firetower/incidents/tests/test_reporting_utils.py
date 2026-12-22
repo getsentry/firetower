@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -106,16 +107,16 @@ class TestGetYearPeriods:
 @pytest.mark.django_db
 class TestComputeRegions:
     @pytest.fixture()
-    def user(self):
+    def user(self) -> User:
         return User.objects.create_user(username="test@example.com")
 
     @pytest.fixture()
-    def region_tag(self):
+    def region_tag(self) -> Tag:
         return Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
 
     @pytest.fixture()
-    def make_incident(self, user, region_tag):
-        def _make(created_at, total_downtime=None):
+    def make_incident(self, user: User, region_tag: Tag) -> Callable[..., Incident]:
+        def _make(created_at: datetime, total_downtime: int | None = None):
             inc = Incident.objects.create(
                 title="Test",
                 status=IncidentStatus.ACTIVE,
@@ -132,7 +133,7 @@ class TestComputeRegions:
 
         return _make
 
-    def test_100_percent_availability_with_no_incidents(self, region_tag):
+    def test_100_percent_availability_with_no_incidents(self, region_tag: Tag):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 4, 1, tzinfo=UTC)
@@ -143,7 +144,9 @@ class TestComputeRegions:
         assert regions[0]["incident_count"] == 0
         assert regions[0]["group_index"] == 0
 
-    def test_availability_with_downtime(self, region_tag, make_incident):
+    def test_availability_with_downtime(
+        self, region_tag: Tag, make_incident: Callable[..., Incident]
+    ):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 4, 1, tzinfo=UTC)
@@ -158,7 +161,7 @@ class TestComputeRegions:
         assert regions[0]["total_downtime_minutes"] == 60
         assert regions[0]["incident_count"] == 1
 
-    def test_uses_effective_end_for_current_period(self, region_tag):
+    def test_uses_effective_end_for_current_period(self, region_tag: Tag):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 3, 4, tzinfo=UTC)
@@ -167,7 +170,9 @@ class TestComputeRegions:
         # With no downtime, availability should be exactly 100% even for partial period
         assert regions[0]["availability_percentage"] == 100.0
 
-    def test_excludes_incidents_outside_period(self, region_tag, make_incident):
+    def test_excludes_incidents_outside_period(
+        self, region_tag: Tag, make_incident: Callable[..., Incident]
+    ):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 4, 1, tzinfo=UTC)
@@ -181,7 +186,7 @@ class TestComputeRegions:
         assert regions[0]["incident_count"] == 0
         assert regions[0]["availability_percentage"] == 100.0
 
-    def test_division_by_zero_returns_empty(self, region_tag):
+    def test_division_by_zero_returns_empty(self, region_tag: Tag):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, tzinfo=UTC)
         now = period_start  # effective_end == period_start -> 0 seconds
@@ -189,7 +194,9 @@ class TestComputeRegions:
         regions = compute_regions([region_tag], period_start, period_end, now, {})
         assert regions == []
 
-    def test_availability_floors_at_zero(self, region_tag, make_incident):
+    def test_availability_floors_at_zero(
+        self, region_tag: Tag, make_incident: Callable[..., Incident]
+    ):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 4, 1, tzinfo=UTC)
@@ -203,7 +210,9 @@ class TestComputeRegions:
         )
         assert regions[0]["availability_percentage"] == 0.0
 
-    def test_ignores_incidents_with_null_downtime(self, region_tag, make_incident):
+    def test_ignores_incidents_with_null_downtime(
+        self, region_tag: Tag, make_incident: Callable[..., Incident]
+    ):
         period_start = datetime(2026, 3, 1, tzinfo=UTC)
         period_end = datetime(2026, 3, 31, 23, 59, 59, 999999, tzinfo=UTC)
         now = datetime(2026, 4, 1, tzinfo=UTC)
@@ -218,7 +227,7 @@ class TestComputeRegions:
         assert regions[0]["total_downtime_minutes"] == 0
         assert regions[0]["incident_count"] == 1
 
-    def test_multiple_regions(self, user):
+    def test_multiple_regions(self, user: User):
         tag_a = Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
         tag_b = Tag.objects.create(name="eu-west-1", type=TagType.AFFECTED_REGION)
 
@@ -253,7 +262,7 @@ class TestComputeRegions:
         assert regions[0]["group_index"] == 0
         assert regions[1]["group_index"] == 0
 
-    def test_group_index_per_tag(self, user):
+    def test_group_index_per_tag(self, user: User):
         tag_a = Tag.objects.create(name="us-east-1", type=TagType.AFFECTED_REGION)
         tag_b = Tag.objects.create(name="eu-west-1", type=TagType.AFFECTED_REGION)
 

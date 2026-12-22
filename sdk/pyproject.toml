@@ -24,4 +24,6 @@ dev = [
 pythonpath = ["src"]
 
 [tool.ruff]
+extend = "../ruff.toml"
+src = ["src"]
 line-length = 100

@@ -25,6 +25,6 @@ urlpatterns = [
     path("api/", include("firetower.auth.urls")),
     path("api/", include("firetower.incidents.urls")),
     # Health check endpoints with Datadog metrics
-    path("readyz/", health.readiness_check, name="readiness"),
-    path("livez/", health.liveness_check, name="liveness"),
+    path("readyz/", health.ReadinessCheckView.as_view(), name="readiness"),
+    path("livez/", health.LivenessCheckView.as_view(), name="liveness"),
 ]

@@ -93,6 +93,11 @@ class SentryGoogleProvider(GoogleProvider):
 
         try:
             signing_key = self._jwks_client.get_signing_key_from_jwt(id_token)
+        except (jwt.InvalidTokenError, jwt.PyJWKClientError) as exc:
+            logger.info("Rejecting login: invalid Google id token: %s", exc)
+            raise FastMCPError("Access denied: invalid Google identity token.") from exc
+
+        try:
             claims = jwt.decode(
                 id_token,
                 signing_key.key,
@@ -204,7 +209,7 @@ def require_sentry_account() -> None:
 def _requester_claim(claim: str) -> str | None:
     try:
         token = get_access_token()
-    except Exception:
+    except TypeError:
         return None
     upstream = token.claims.get("upstream_claims") if token else None
     value = upstream.get(claim) if upstream else None

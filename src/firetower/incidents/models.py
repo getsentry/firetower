@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -8,8 +8,14 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import models, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
+from django_stubs_ext import StrOrPromise
 
 from firetower.auth.service_accounts import is_google_service_account
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
+
+    from firetower.incidents.allocation import AllocatedIdentity
 
 INCIDENT_ID_START = 2000
 
@@ -141,8 +147,8 @@ class Tag(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = [("name", "type")]
-        ordering = ["name"]
+        unique_together = (("name", "type"),)
+        ordering: ClassVar[list[str]] = ["name"]
 
     def clean(self) -> None:
         """Validate case-insensitive uniqueness"""
@@ -195,6 +201,12 @@ class Incident(models.Model):
     as "INC-{id}" via the incident_number property.
     """
 
+    _allocated_identity: "AllocatedIdentity | None" = None
+
+    timeline_events: "RelatedManager[TimelineEvent]"
+    action_items: "RelatedManager[ActionItem]"
+    external_links: "RelatedManager[ExternalLink]"
+
     # Primary key - numeric ID (2000, 2001, etc.)
     # Uses IncidentCounter for gapless sequential IDs
     id = models.PositiveIntegerField(primary_key=True)
@@ -241,57 +253,57 @@ class Incident(models.Model):
 
     # Relationships
     captain = models.ForeignKey(
-        "auth.User",
+        User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="incidents_as_captain",
     )
     reporter = models.ForeignKey(
-        "auth.User",
+        User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="incidents_as_reporter",
     )
     participants = models.ManyToManyField(
-        "auth.User", blank=True, related_name="incidents_as_participant"
+        User, blank=True, related_name="incidents_as_participant"
     )
 
     # Tags (many-to-many)
     # Django ManyToManyField descriptor type is too complex for mypy (var-annotated)
     affected_service_tags = models.ManyToManyField(  # type: ignore[var-annotated]
-        "Tag",
+        Tag,
         blank=True,
         related_name="incidents_by_affected_service",
         limit_choices_to={"type": "AFFECTED_SERVICE"},
     )
     root_cause_tags = models.ManyToManyField(  # type: ignore[var-annotated]
-        "Tag",
+        Tag,
         blank=True,
         related_name="incidents_by_root_cause",
         limit_choices_to={"type": "ROOT_CAUSE"},
     )
     impact_type_tags = models.ManyToManyField(  # type: ignore[var-annotated]
-        "Tag",
+        Tag,
         blank=True,
         related_name="incidents_by_impact_type",
         limit_choices_to={"type": "IMPACT_TYPE"},
     )
     affected_region_tags = models.ManyToManyField(  # type: ignore[var-annotated]
-        "Tag",
+        Tag,
         blank=True,
         related_name="incidents_by_affected_region",
         limit_choices_to={"type": "AFFECTED_REGION"},
     )
 
     class Meta:
-        ordering = ["-created_at"]
-        indexes = [
+        ordering: ClassVar[list[str]] = ["-created_at"]
+        indexes = (
             models.Index(fields=["status", "-created_at"]),
             models.Index(fields=["severity", "-created_at"]),
-        ]
-        permissions = [
+        )
+        permissions: ClassVar[list[tuple[str, StrOrPromise]]] = [
             (
                 "view_all_incident_statuses",
                 "Can view status of all incidents, including private",
@@ -383,14 +395,14 @@ class Incident(models.Model):
 
 class TimelineEvent(models.Model):
     incident = models.ForeignKey(
-        "Incident", on_delete=models.CASCADE, related_name="timeline_events"
+        Incident, on_delete=models.CASCADE, related_name="timeline_events"
     )
     source = models.CharField(max_length=16, choices=TimelineEventSource.choices)
     event_type = models.CharField(max_length=64, choices=TimelineEventType.choices)
     occurred_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
     actor = models.ForeignKey(
-        "auth.User",
+        User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -401,7 +413,7 @@ class TimelineEvent(models.Model):
     external_id = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
-        ordering = ["occurred_at", "id"]
+        ordering: ClassVar[list[str]] = ["occurred_at", "id"]
 
     def __str__(self) -> str:
         return f"{self.incident.incident_number}: {self.get_event_type_display()}"
@@ -424,7 +436,7 @@ class ActionItemRelationType(models.TextChoices):
 
 class ActionItem(models.Model):
     incident = models.ForeignKey(
-        "Incident", on_delete=models.CASCADE, related_name="action_items"
+        Incident, on_delete=models.CASCADE, related_name="action_items"
     )
     linear_issue_id = models.CharField(max_length=255)
     linear_identifier = models.CharField(max_length=25)
@@ -438,7 +450,7 @@ class ActionItem(models.Model):
         default=ActionItemRelationType.CHILD,
     )
     assignee = models.ForeignKey(
-        "auth.User",
+        User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -485,8 +497,8 @@ class ActionItem(models.Model):
         return "priority_slo" if self.slo_deadline is not None else None
 
     class Meta:
-        ordering = ["created_at"]
-        unique_together = [("incident", "linear_issue_id")]
+        ordering: ClassVar[list[str]] = ["created_at"]
+        unique_together = (("incident", "linear_issue_id"),)
 
     def __str__(self) -> str:
         return f"{self.linear_identifier}: {self.title}"
@@ -500,14 +512,14 @@ class ExternalLink(models.Model):
     """
 
     incident = models.ForeignKey(
-        "Incident", on_delete=models.CASCADE, related_name="external_links"
+        Incident, on_delete=models.CASCADE, related_name="external_links"
     )
     type = models.CharField(max_length=30, choices=ExternalLinkType.choices)
     url = models.URLField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = [("incident", "type")]
+        unique_together = (("incident", "type"),)
 
     def __str__(self) -> str:
         return f"{self.incident.incident_number} - {self.type}"

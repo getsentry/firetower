@@ -99,7 +99,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
                     cursor.execute("SET LOCAL statement_timeout = '2s'")
                     cursor.execute("SELECT 1")
             db_ok = True
-        except Exception:
+        except Exception:  # noqa: BLE001 - any failure reports the database as down
             db_ok = False
         statsd.gauge("slack_app.db.connected", 1 if db_ok else 0)
 
@@ -145,7 +145,7 @@ class Command(BaseCommand):
                 _shutdown.wait()
                 logger.info("Shutdown requested, disconnecting handler")
                 handler.close()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - supervisor loop restarts the crashed handler
                 if _shutdown.is_set():
                     break
                 logger.error("Slack bot crashed: %s, restarting in 5s", e)

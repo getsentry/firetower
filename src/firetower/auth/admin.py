@@ -15,22 +15,22 @@ from .models import ExternalProfile, UserProfile
 from .services import sync_user_profile_from_slack
 
 
-class UserProfileInline(admin.StackedInline):
+class UserProfileInline(admin.StackedInline[UserProfile, User]):
     model = UserProfile
     can_delete = False
     verbose_name_plural = "Profile"
 
 
-class ExternalProfileInline(admin.TabularInline):
+class ExternalProfileInline(admin.TabularInline[ExternalProfile, User]):
     model = ExternalProfile
     extra = 1
 
 
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(BaseUserAdmin[User]):
     inlines = (UserProfileInline, ExternalProfileInline)
-    list_display = ["username", "email", "first_name", "last_name", "is_staff"]
-    search_fields = ["username", "email", "first_name", "last_name"]
-    actions = ["sync_with_slack"]
+    list_display = ("username", "email", "first_name", "last_name", "is_staff")
+    search_fields = ("username", "email", "first_name", "last_name")
+    actions = ("sync_with_slack",)
 
     @admin.action(description="Sync selected users with Slack")
     def sync_with_slack(self, request: HttpRequest, queryset: QuerySet[User]) -> None:
@@ -58,18 +58,18 @@ admin.site.register(User, UserAdmin)
 
 
 @admin.register(UserProfile)
-class UserProfileAdmin(admin.ModelAdmin):
-    list_display = ["user", "avatar_url"]
-    search_fields = [
+class UserProfileAdmin(admin.ModelAdmin[UserProfile]):
+    list_display = ("user", "avatar_url")
+    search_fields = (
         "user__username",
         "user__email",
         "user__first_name",
         "user__last_name",
-    ]
+    )
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
-    ) -> ModelChoiceField | None:
+    ) -> ModelChoiceField[Any] | None:
         field = super().formfield_for_foreignkey(db_field, request, **kwargs)
         if db_field.name == "user" and field:
             setattr(field, "label_from_instance", lambda obj: obj.email or obj.username)
@@ -77,14 +77,14 @@ class UserProfileAdmin(admin.ModelAdmin):
 
 
 @admin.register(ExternalProfile)
-class ExternalProfileAdmin(admin.ModelAdmin):
-    list_display = ["user", "type", "external_id", "created_at"]
-    list_filter = ["type"]
-    search_fields = ["user__username", "external_id"]
+class ExternalProfileAdmin(admin.ModelAdmin[ExternalProfile]):
+    list_display = ("user", "type", "external_id", "created_at")
+    list_filter = ("type",)
+    search_fields = ("user__username", "external_id")
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
-    ) -> ModelChoiceField | None:
+    ) -> ModelChoiceField[Any] | None:
         field = super().formfield_for_foreignkey(db_field, request, **kwargs)
         if db_field.name == "user" and field:
             setattr(field, "label_from_instance", lambda obj: obj.email or obj.username)

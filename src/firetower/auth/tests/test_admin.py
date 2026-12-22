@@ -2,7 +2,7 @@
 Tests for Django admin customizations.
 """
 
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from django.contrib.admin.sites import AdminSite
@@ -16,22 +16,24 @@ class TestUserAdminActions:
     """Test suite for UserAdmin actions."""
 
     @pytest.fixture
-    def admin(self):
+    def admin(self) -> UserAdmin:
         """Create a UserAdmin instance."""
         site = AdminSite()
         return UserAdmin(User, site)
 
     @pytest.fixture
-    def mock_request(self):
+    def mock_request(self) -> Mock:
         """Create a mock request."""
         return Mock()
 
-    def test_sync_with_slack_action_exists(self, admin):
+    def test_sync_with_slack_action_exists(self, admin: UserAdmin):
         """Test that sync_with_slack action is registered."""
-        assert "sync_with_slack" in admin.actions
+        assert "sync_with_slack" in (admin.actions or ())
 
     @patch("firetower.auth.admin.sync_user_profile_from_slack")
-    def test_sync_with_slack_updates_users(self, mock_sync, admin, mock_request):
+    def test_sync_with_slack_updates_users(
+        self, mock_sync: MagicMock, admin: UserAdmin, mock_request: Mock
+    ):
         """Test sync_with_slack action calls sync function for each user."""
         # Create test users
         user1 = User.objects.create(username="user1", email="user1@example.com")
@@ -51,7 +53,9 @@ class TestUserAdminActions:
         mock_sync.assert_any_call(user2, rate_limit_retry=rate_limit_retry)
 
     @patch("firetower.auth.admin.sync_user_profile_from_slack")
-    def test_sync_with_slack_reports_stats(self, mock_sync, admin, mock_request):
+    def test_sync_with_slack_reports_stats(
+        self, mock_sync: MagicMock, admin: UserAdmin, mock_request: Mock
+    ):
         """Test sync_with_slack action reports correct statistics."""
         # Create test users
         user1 = User.objects.create(username="user1", email="user1@example.com")

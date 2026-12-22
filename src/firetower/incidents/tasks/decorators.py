@@ -27,8 +27,8 @@ def datadog_log(f: NamedFunction) -> NamedFunction:
             f(*args, **kwargs)
         except Exception as e:
             statsd.increment("django_q.task.error", 1, tags)
-            logger.error(
-                f"Error while executing task '{task_name}': {e}", exc_info=True
+            logger.exception(
+                f"Error while executing task '{task_name}': {e}",
             )
             raise e
         else:

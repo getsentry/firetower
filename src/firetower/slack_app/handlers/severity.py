@@ -12,7 +12,11 @@ VALID_SEVERITIES = {s.value.lower(): s.value for s in IncidentSeverity}
 
 
 def handle_severity_command(
-    ack: Any, body: dict, command: dict, respond: Any, new_severity: str
+    ack: Any,
+    body: dict[str, Any],
+    command: dict[str, Any],
+    respond: Any,
+    new_severity: str,
 ) -> None:
     ack()
     channel_id = body.get("channel_id", "")

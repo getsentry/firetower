@@ -50,7 +50,7 @@ _recent_incident_executor = ThreadPoolExecutor(
 def _create_fallback_channel(
     client: Any,
     slack_user_id: str,
-    form_data: dict,
+    form_data: dict[str, Any],
     *,
     degraded_reason: str | None = None,
 ) -> None:
@@ -222,7 +222,7 @@ _FORCE_DEGRADED_OPTION: dict[str, Any] = {
 
 
 def _can_force_degraded() -> bool:
-    return settings.PROJECT_KEY == "TESTINC"
+    return bool(settings.PROJECT_KEY == "TESTINC")
 
 
 _AFFECTED_SERVICE_BLOCK: dict[str, Any] = {
@@ -282,7 +282,7 @@ def _build_new_incident_modal(
     selected_options: set[str] | None = None,
     recent_incident_blocks: list[dict[str, Any]] | None = None,
     confirmation: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     blocks = build_incident_form_blocks(user_id=user_id)
 
     for block in blocks:
@@ -366,7 +366,7 @@ def _build_recent_incident_blocks() -> list[dict[str, Any]]:
                 "type": "mrkdwn",
                 "text": build_channel_topic(
                     incident,
-                    captain_slack_id=incident.captain_slack_id or "",
+                    captain_slack_id=incident.captain_slack_id or "",  # ty: ignore[missing-attribute] - queryset annotation; ty has no Django plugin
                 ),
             },
         }
@@ -413,7 +413,7 @@ ACTION_ID_TO_TAG_TYPE = {
 INLINE_CREATABLE_TAG_TYPES = {TagType.AFFECTED_SERVICE, TagType.AFFECTED_REGION}
 
 
-def handle_tag_options(ack: Any, payload: dict) -> None:
+def handle_tag_options(ack: Any, payload: dict[str, Any]) -> None:
     close_old_connections()
     action_id = payload.get("action_id", "")
     keyword = payload.get("value", "")
@@ -454,7 +454,9 @@ def handle_tag_options(ack: Any, payload: dict) -> None:
     ack(options=options[:100])
 
 
-def handle_new_command(ack: Any, body: dict, command: dict, respond: Any) -> None:
+def handle_new_command(
+    ack: Any, body: dict[str, Any], command: dict[str, Any], respond: Any
+) -> None:
     ack()
     trigger_id = body.get("trigger_id")
     if not trigger_id:
@@ -472,7 +474,7 @@ def handle_new_command(ack: Any, body: dict, command: dict, respond: Any) -> Non
     )
 
 
-def handle_severity_action(ack: Any, body: dict, client: Any) -> None:
+def handle_severity_action(ack: Any, body: dict[str, Any], client: Any) -> None:
     ack()
     view = body.get("view", {})
     if view.get("callback_id") not in {
@@ -514,7 +516,7 @@ def handle_severity_action(ack: Any, body: dict, client: Any) -> None:
 
 
 def _create_incident_via_db(
-    form: dict,
+    form: dict[str, Any],
     slack_user_id: str,
     is_private: bool,
     client: Any,
@@ -571,11 +573,18 @@ def _create_incident_via_db(
         )
         return None
 
-    return serializer.save()
+    incident = serializer.save()
+    if not isinstance(incident, Incident):
+        raise TypeError("IncidentWriteSerializer.save returned a non-Incident")
+    return incident
 
 
 def _fallback_form_data(
-    view: dict, *, is_private: bool, skip_paging: bool, create_status_channel: bool
+    view: dict[str, Any],
+    *,
+    is_private: bool,
+    skip_paging: bool,
+    create_status_channel: bool,
 ) -> dict[str, Any]:
     """Build the degraded-mode channel form data from a submitted modal view."""
     form = parse_incident_form_values(view, resolve_tags=False)
@@ -605,7 +614,7 @@ def _fallback_form_data(
 
 
 def handle_new_incident_submission(
-    ack: Any, body: dict, view: dict, client: Any
+    ack: Any, body: dict[str, Any], view: dict[str, Any], client: Any
 ) -> None:
     values = view.get("state", {}).get("values", {})
     option_selections = (

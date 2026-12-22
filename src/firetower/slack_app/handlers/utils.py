@@ -4,7 +4,7 @@ from typing import Any
 
 from django.conf import settings
 
-from firetower.auth.models import ExternalProfileType
+from firetower.auth.models import ExternalProfileType, get_external_profile
 from firetower.incidents.models import (
     ExternalLink,
     ExternalLinkType,
@@ -15,6 +15,7 @@ from firetower.incidents.models import (
     Tag,
     TagType,
 )
+from firetower.json_values import optional_str
 
 logger = logging.getLogger(__name__)
 
@@ -193,12 +194,15 @@ def build_incident_form_blocks(user_id: str = "") -> list[dict[str, Any]]:
     ]
 
 
-def _extract_title(view: dict) -> str:
+def _extract_title(view: dict[str, Any]) -> str:
     values = view.get("state", {}).get("values", {})
-    return values.get("title_block", {}).get("title", {}).get("value", "").strip()
+    title = optional_str(values.get("title_block", {}).get("title", {}).get("value"))
+    return title.strip() if title else ""
 
 
-def parse_incident_form_values(view: dict, resolve_tags: bool = True) -> dict[str, Any]:
+def parse_incident_form_values(
+    view: dict[str, Any], resolve_tags: bool = True
+) -> dict[str, Any]:
     values = view.get("state", {}).get("values", {})
 
     title = _extract_title(view)
@@ -310,9 +314,9 @@ def build_incident_lifecycle_modal(
         "placeholder": {"type": "plain_text", "text": "Select incident captain"},
     }
     if incident.captain:
-        slack_profile = incident.captain.external_profiles.filter(
-            type=ExternalProfileType.SLACK
-        ).first()
+        slack_profile = get_external_profile(
+            incident.captain, ExternalProfileType.SLACK
+        )
         if slack_profile:
             captain_element["initial_user"] = slack_profile.external_id
 

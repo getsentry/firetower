@@ -1,5 +1,7 @@
 """Tests for config loading, env-var overrides, and required-secret validation."""
 
+from typing import Any
+
 import pytest
 from serde.toml import from_toml
 
@@ -35,7 +37,7 @@ def _clear_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(var, raising=False)
 
 
-def _minimal_config() -> dict:
+def _minimal_config() -> dict[str, Any]:
     """A minimal config dict with every required secret present in-file."""
     return {
         "project_key": "INC",
