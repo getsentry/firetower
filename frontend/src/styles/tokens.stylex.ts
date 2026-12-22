@@ -1,10 +1,10 @@
 import * as stylex from '@stylexjs/stylex';
 
 export const background = stylex.defineVars({
-  primary: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#2E2936'},
-  secondary: {default: '#F8F8F9', '@media (prefers-color-scheme: dark)': '#24202B'},
-  tertiary: {default: '#F0F0F2', '@media (prefers-color-scheme: dark)': '#1B1821'},
-  overlay: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#393442'},
+  primary: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#2D2B30'},
+  secondary: {default: '#F8F8F9', '@media (prefers-color-scheme: dark)': '#232125'},
+  tertiary: {default: '#F1F1F2', '@media (prefers-color-scheme: dark)': '#1A191C'},
+  overlay: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#38363B'},
   accentVibrant: {default: '#7553FF', '@media (prefers-color-scheme: dark)': '#7553FF'},
   promotionVibrant: {
     default: '#FC5CB4',
@@ -13,9 +13,10 @@ export const background = stylex.defineVars({
   dangerVibrant: {default: '#FF002B', '@media (prefers-color-scheme: dark)': '#FF002B'},
   warningVibrant: {default: '#FFCE00', '@media (prefers-color-scheme: dark)': '#FFCE00'},
   successVibrant: {default: '#00F261', '@media (prefers-color-scheme: dark)': '#00F261'},
+  backdrop: {default: '#00000C40', '@media (prefers-color-scheme: dark)': '#03000D4F'},
   transparentNeutralMuted: {
-    default: '#0000200F',
-    '@media (prefers-color-scheme: dark)': '#C0A8F81A',
+    default: '#0000120E',
+    '@media (prefers-color-scheme: dark)': '#E7DBFF15',
   },
   transparentAccentMuted: {
     default: '#0008F012',
@@ -40,11 +41,11 @@ export const background = stylex.defineVars({
 });
 
 export const border = stylex.defineVars({
-  primary: {default: '#DAD9DE', '@media (prefers-color-scheme: dark)': '#141119'},
-  secondary: {default: '#E6E6E9', '@media (prefers-color-scheme: dark)': '#1B1821'},
-  neutralMuted: {default: '#DAD9DE', '@media (prefers-color-scheme: dark)': '#534D5E'},
-  neutralModerate: {default: '#C0BEC6', '@media (prefers-color-scheme: dark)': '#898294'},
-  neutralVibrant: {default: '#A29FAA', '@media (prefers-color-scheme: dark)': '#B5B0BD'},
+  primary: {default: '#DADADC', '@media (prefers-color-scheme: dark)': '#131215'},
+  secondary: {default: '#E6E6E7', '@media (prefers-color-scheme: dark)': '#1A191C'},
+  neutralMuted: {default: '#DADADC', '@media (prefers-color-scheme: dark)': '#524F55'},
+  neutralModerate: {default: '#BFBFC2', '@media (prefers-color-scheme: dark)': '#8C8397'},
+  neutralVibrant: {default: '#A1A0A5', '@media (prefers-color-scheme: dark)': '#B4B1B6'},
   accentMuted: {default: '#D4D3FF', '@media (prefers-color-scheme: dark)': '#4C39A5'},
   accentModerate: {default: '#B7B2FF', '@media (prefers-color-scheme: dark)': '#7553FF'},
   accentVibrant: {default: '#7553FF', '@media (prefers-color-scheme: dark)': '#7553FF'},
@@ -69,16 +70,16 @@ export const border = stylex.defineVars({
   onVibrantLight: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#FFFFFF'},
   onVibrantDark: {default: '#000000', '@media (prefers-color-scheme: dark)': '#000000'},
   transparentNeutralMuted: {
-    default: '#00002026',
-    '@media (prefers-color-scheme: dark)': '#C0A8E03D',
+    default: '#00000E25',
+    '@media (prefers-color-scheme: dark)': '#EFE4FF30',
   },
   transparentNeutralModerate: {
-    default: '#10082845',
-    '@media (prefers-color-scheme: dark)': '#D0C0E0AD',
+    default: '#00000C40',
+    '@media (prefers-color-scheme: dark)': '#ECDDFF97',
   },
   transparentNeutralVibrant: {
-    default: '#10082863',
-    '@media (prefers-color-scheme: dark)': '#D0C0E0AD',
+    default: '#03000D5F',
+    '@media (prefers-color-scheme: dark)': '#ECDDFF97',
   },
   transparentAccentMuted: {
     default: '#1008F82E',
@@ -143,23 +144,23 @@ export const border = stylex.defineVars({
 });
 
 export const content = stylex.defineVars({
-  primary: {default: '#302E36', '@media (prefers-color-scheme: dark)': '#E7E5EA'},
-  secondary: {default: '#6A6772', '@media (prefers-color-scheme: dark)': '#B5B0BD'},
+  primary: {default: '#2F2E33', '@media (prefers-color-scheme: dark)': '#E6E5E7'},
+  secondary: {default: '#69686E', '@media (prefers-color-scheme: dark)': '#B4B1B6'},
   accent: {default: '#653DE9', '@media (prefers-color-scheme: dark)': '#ABA8F8'},
   promotion: {default: '#C8007E', '@media (prefers-color-scheme: dark)': '#EA95B9'},
   danger: {default: '#D50000', '@media (prefers-color-scheme: dark)': '#F6938C'},
   warning: {default: '#A45200', '@media (prefers-color-scheme: dark)': '#FFCE00'},
   success: {default: '#008900', '@media (prefers-color-scheme: dark)': '#5ECE73'},
-  disabled: {default: '#878490', '@media (prefers-color-scheme: dark)': '#958E9F'},
+  disabled: {default: '#86858B', '@media (prefers-color-scheme: dark)': '#939097'},
   headings: {default: '#181225', '@media (prefers-color-scheme: dark)': '#FFFFFF'},
   onVibrantLight: {default: '#FFFFFF', '@media (prefers-color-scheme: dark)': '#FFFFFF'},
   onVibrantDark: {default: '#000000', '@media (prefers-color-scheme: dark)': '#000000'},
 });
 
 export const graphics = stylex.defineVars({
-  neutralMuted: {default: '#DAD9DE', '@media (prefers-color-scheme: dark)': '#534D5E'},
-  neutralModerate: {default: '#C0BEC6', '@media (prefers-color-scheme: dark)': '#898294'},
-  neutralVibrant: {default: '#787581', '@media (prefers-color-scheme: dark)': '#A49EAE'},
+  neutralMuted: {default: '#DADADC', '@media (prefers-color-scheme: dark)': '#524F55'},
+  neutralModerate: {default: '#BFBFC2', '@media (prefers-color-scheme: dark)': '#8C8397'},
+  neutralVibrant: {default: '#78767C', '@media (prefers-color-scheme: dark)': '#A3A0A6'},
   accentMuted: {default: '#D4D3FF', '@media (prefers-color-scheme: dark)': '#4C39A5'},
   accentModerate: {default: '#B7B2FF', '@media (prefers-color-scheme: dark)': '#7553FF'},
   accentVibrant: {default: '#7553FF', '@media (prefers-color-scheme: dark)': '#9A94F1'},
@@ -185,37 +186,37 @@ export const graphics = stylex.defineVars({
 
 export const space = stylex.defineVars({
   '0': '0px',
-  '2xs': '2px',
-  xs: '4px',
-  sm: '6px',
-  md: '8px',
-  lg: '12px',
-  xl: '16px',
   '2xl': '24px',
+  '2xs': '2px',
   '3xl': '32px',
+  lg: '12px',
+  md: '8px',
+  sm: '6px',
+  xl: '16px',
+  xs: '4px',
 });
 
 export const radius = stylex.defineVars({
   '0': '0px',
-  '2xs': '3px',
-  xs: '4px',
-  sm: '5px',
-  md: '6px',
-  lg: '8px',
-  xl: '12px',
   '2xl': '16px',
+  '2xs': '3px',
   full: '999px',
+  lg: '8px',
+  md: '6px',
+  sm: '5px',
+  xl: '12px',
+  xs: '4px',
 });
 
 export const fontSize = stylex.defineVars({
-  xs: '11px',
-  sm: '12px',
-  md: '14px',
-  lg: '16px',
-  xl: '20px',
   '2xl': '24px',
   '3xl': '32px',
   '4xl': '40px',
+  lg: '16px',
+  md: '14px',
+  sm: '12px',
+  xl: '20px',
+  xs: '11px',
 });
 
 export const fontWeight = stylex.defineVars({
@@ -224,13 +225,13 @@ export const fontWeight = stylex.defineVars({
 });
 
 export const fontFamily = stylex.defineVars({
-  sans: "Rubik, 'Avenir Next', sans-serif",
-  mono: "'Roboto Mono', Monaco, Consolas, 'Courier New', monospace",
+  mono: "'Roboto Mono', 'scraps-fallback-mono', Monaco, Consolas, 'Courier New', monospace",
+  sans: "Rubik, 'scraps-fallback-sans', 'Avenir Next', sans-serif",
 });
 
 export const lineHeight = stylex.defineVars({
+  comfortable: '1.4',
   compressed: '1',
   default: '1.2',
-  comfortable: '1.4',
   fixed: '1rem',
 });
