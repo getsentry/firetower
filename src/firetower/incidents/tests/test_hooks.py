@@ -23,6 +23,7 @@ from firetower.incidents.hooks import (
     build_channel_topic,
     cancel_statuspage_followup_reminder,
     create_linear_parent_issue,
+    on_affected_services_added,
     on_captain_changed,
     on_incident_created,
     on_incident_updated,
@@ -4456,6 +4457,83 @@ class TestOnIncidentUpdated:
         on_incident_updated(incident, old_status=IncidentStatus.ACTIVE)
 
         mock_get_linear.return_value.update_issue.assert_not_called()
+
+
+@pytest.mark.django_db
+class TestOnAffectedServicesAdded:
+    def _make_incident(self, **kwargs):
+        incident = Incident.objects.create(
+            title="Test Incident", severity=IncidentSeverity.P2, **kwargs
+        )
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK,
+            url="https://slack.com/archives/C_MAIN",
+        )
+        return incident
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_invites_added_service_users_missing_from_channels(
+        self, mock_slack, settings
+    ):
+        settings.SLACK = {
+            "AUTO_INVITE": {
+                "*": ["U_SRE"],
+                "Postgres": ["U_PG1", "U_PG2"],
+                "snuba": ["U_SNUBA"],
+            }
+        }
+        mock_slack.parse_channel_id_from_url.side_effect = lambda url: url.rsplit(
+            "/", 1
+        )[-1]
+        mock_slack.get_channel_members.side_effect = lambda channel_id: {
+            "C_MAIN": ["U_SRE", "U_PG2"],
+            "C_STATUS": [],
+        }[channel_id]
+        incident = self._make_incident(status=IncidentStatus.ACTIVE)
+        ExternalLink.objects.create(
+            incident=incident,
+            type=ExternalLinkType.SLACK_STATUS,
+            url="https://slack.com/archives/C_STATUS",
+        )
+
+        on_affected_services_added(incident, ["postgres"])
+
+        assert mock_slack.invite_to_channel.call_count == 2
+        mock_slack.invite_to_channel.assert_any_call("C_MAIN", ["U_PG1"])
+        mock_slack.invite_to_channel.assert_any_call("C_STATUS", ["U_PG1", "U_PG2"])
+
+    @pytest.mark.parametrize(
+        ("status", "is_private"),
+        [
+            (IncidentStatus.MITIGATED, False),
+            (IncidentStatus.DONE, False),
+            (IncidentStatus.ACTIVE, True),
+        ],
+    )
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_skips_unless_active_and_public(
+        self, mock_slack, settings, status, is_private
+    ):
+        settings.SLACK = {"AUTO_INVITE": {"postgres": ["U_PG1"]}}
+        mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
+        mock_slack.get_channel_members.return_value = []
+        incident = self._make_incident(status=status, is_private=is_private)
+
+        on_affected_services_added(incident, ["postgres"])
+
+        mock_slack.invite_to_channel.assert_not_called()
+
+    @patch("firetower.incidents.hooks._slack_service")
+    def test_skips_wildcard_users(self, mock_slack, settings):
+        settings.SLACK = {"AUTO_INVITE": {"*": ["U_SRE"]}}
+        mock_slack.parse_channel_id_from_url.return_value = "C_MAIN"
+        mock_slack.get_channel_members.return_value = []
+        incident = self._make_incident(status=IncidentStatus.ACTIVE)
+
+        on_affected_services_added(incident, ["postgres"])
+
+        mock_slack.invite_to_channel.assert_not_called()
 
 
 @pytest.mark.django_db

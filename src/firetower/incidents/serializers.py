@@ -19,6 +19,7 @@ from .allocation import (
     allocate_incident_identity,
 )
 from .hooks import (
+    on_affected_services_added,
     on_incident_created,
     on_incident_updated,
     on_status_channel_linked,
@@ -676,12 +677,21 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
                             defaults={"url": url},
                         )
 
+            added_services: list[str] = []
             if affected_service_tag_names is not None:
-                tags = Tag.objects.annotate(name_lower=Lower("name")).filter(
-                    name_lower__in=[n.lower() for n in affected_service_tag_names],
-                    type=TagType.AFFECTED_SERVICE,
+                old_service_ids = set(
+                    instance.affected_service_tags.values_list("id", flat=True)
                 )
-                instance.affected_service_tags.set(tags)
+                service_tags = list(
+                    Tag.objects.annotate(name_lower=Lower("name")).filter(
+                        name_lower__in=[n.lower() for n in affected_service_tag_names],
+                        type=TagType.AFFECTED_SERVICE,
+                    )
+                )
+                instance.affected_service_tags.set(service_tags)
+                added_services = sorted(
+                    tag.name for tag in service_tags if tag.id not in old_service_ids
+                )
 
             if affected_region_tag_names is not None:
                 tags = Tag.objects.annotate(name_lower=Lower("name")).filter(
@@ -782,6 +792,9 @@ class IncidentWriteSerializer(serializers.ModelSerializer):
 
         if create_status_channel and hooks_enabled:
             on_status_channel_requested(instance)
+
+        if added_services and hooks_enabled:
+            on_affected_services_added(instance, added_services)
 
         if status_channel_linked and hooks_enabled:
             on_status_channel_linked(instance)
