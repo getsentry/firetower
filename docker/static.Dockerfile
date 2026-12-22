@@ -1,4 +1,4 @@
-FROM python:3.12.16-alpine3.23 AS build_backend
+FROM python:3.13.18-alpine3.23 AS build_backend
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 WORKDIR /app

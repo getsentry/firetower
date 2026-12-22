@@ -13,7 +13,7 @@ An incident management platform for tracking, triaging, and resolving incidents.
 
 ### Prerequisites
 
-- Python 3.12+
+- Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
 - [Node.js](https://nodejs.org/) 22+
 - [Docker](https://www.docker.com/)
