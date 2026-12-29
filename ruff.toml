@@ -2,7 +2,7 @@ src = ["src"]
 exclude = ["frontend/node_modules/*"]
 
 [lint]
-per-file-ignores = {"devenv/*" = ["T201", "PLC0415"], "manage.py" = ["PLC0415"]}
+per-file-ignores = {"manage.py" = ["PLC0415"]}
 
 # https://docs.astral.sh/ruff/rules/
 select = [
