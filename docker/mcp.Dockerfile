@@ -8,7 +8,7 @@ COPY pyproject.toml .
 COPY README.md .
 COPY src/ src/
 COPY sdk/ sdk/
-RUN uv sync --group mcp --no-dev --frozen --compile-bytecode --no-editable
+RUN uv sync --group mcp --no-dev --locked --compile-bytecode --no-editable
 
 FROM python:3.12.16-alpine3.23
 
