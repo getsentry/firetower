@@ -129,12 +129,17 @@ class ChannelSetupContext:
     force_status_channel: bool = False
 
 
-def get_auto_invite_ids(affected_services: list[str]) -> list[str]:
+def get_auto_invite_ids(
+    affected_services: list[str], *, include_all_services: bool = True
+) -> list[str]:
     """Return the Slack user IDs that SLACK["AUTO_INVITE"] maps to these services.
 
-    Service keys match tag names case-insensitively, and "*" matches every incident.
+    Service keys match tag names case-insensitively, and "*" matches every incident
+    unless include_all_services is False.
     """
-    matching_keys = {AUTO_INVITE_ALL_SERVICES, *(s.lower() for s in affected_services)}
+    matching_keys = {s.lower() for s in affected_services}
+    if include_all_services:
+        matching_keys.add(AUTO_INVITE_ALL_SERVICES)
     ids: list[str] = []
     for service, user_ids in settings.SLACK.get("AUTO_INVITE", {}).items():
         if service.lower() not in matching_keys:
@@ -2073,6 +2078,34 @@ def on_incident_updated(
     # Captain change: sync linear assignee
     if captain_changed:
         _sync_linear_assignee(incident)
+
+
+def on_affected_services_added(incident: Incident, added_services: list[str]) -> None:
+    """Invite the auto-invite users of services tagged after the incident opened.
+
+    Only Active public incidents get invites. The "*" users were already invited
+    when the channels were created, so only the added services' users are invited.
+    """
+    if incident.is_private or incident.status != IncidentStatus.ACTIVE:
+        return
+
+    user_ids = get_auto_invite_ids(added_services, include_all_services=False)
+    if not user_ids:
+        return
+
+    for get_channel in (_get_channel_id, _get_status_channel_id):
+        try:
+            channel_id = get_channel(incident)
+            if not channel_id:
+                continue
+            members = set(_slack_service.get_channel_members(channel_id) or [])
+            missing = [uid for uid in user_ids if uid not in members]
+            if missing:
+                _slack_service.invite_to_channel(channel_id, missing)
+        except Exception:
+            logger.exception(
+                f"Failed to invite auto-invite users for added services to incident {incident.id}"
+            )
 
 
 def on_status_channel_requested(incident: Incident) -> None:
