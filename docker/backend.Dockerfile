@@ -6,7 +6,8 @@ WORKDIR /app
 # Install dependencies
 COPY uv.lock .
 COPY pyproject.toml .
-RUN uv sync --no-dev --frozen --compile-bytecode --no-install-project
+COPY sdk/pyproject.toml sdk/
+RUN uv sync --no-dev --locked --compile-bytecode --no-install-project
 
 COPY src/firetower .
 
@@ -15,7 +16,7 @@ COPY pyproject.toml .
 COPY manage.py .
 COPY README.md .
 COPY src/ src/
-RUN uv sync --group prod --no-dev --frozen --compile-bytecode --no-editable
+RUN uv sync --group prod --no-dev --locked --compile-bytecode --no-editable
 
 FROM python:3.12.16-alpine3.23
 
