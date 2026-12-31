@@ -39,7 +39,9 @@ export function TagFilter({label, filterKey, tagType}: TagFilterProps) {
     close,
     handleKeyDown,
   } = useFilterEditor({filterKey});
-  const {data: suggestions = []} = useQuery(tagsQueryOptions(tagType));
+  const {data: suggestions = []} = useQuery(
+    tagsQueryOptions(tagType, {includeArchived: true})
+  );
 
   const available: string[] = [
     ...(!selected.includes(EMPTY_FILTER_SENTINEL) &&

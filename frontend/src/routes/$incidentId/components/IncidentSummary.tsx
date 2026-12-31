@@ -33,6 +33,11 @@ function formatDateTime(dateString: string): string {
   });
 }
 
+function withSavedTags(suggestions: string[], saved: string[]): string[] {
+  const known = new Set(suggestions.map(s => s.toLowerCase()));
+  return [...suggestions, ...saved.filter(t => !known.has(t.toLowerCase()))];
+}
+
 export function IncidentSummary({incident}: IncidentSummaryProps) {
   const queryClient = useQueryClient();
   const updateIncidentField = useMutation(
@@ -166,7 +171,7 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
               value: newTags,
             });
           }}
-          suggestions={impactTypeSuggestions}
+          suggestions={withSavedTags(impactTypeSuggestions, incident.impact_type_tags)}
           emptyText="No impact type specified"
         />
 
@@ -180,7 +185,10 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
               value: newTags,
             });
           }}
-          suggestions={affectedServiceSuggestions}
+          suggestions={withSavedTags(
+            affectedServiceSuggestions,
+            incident.affected_service_tags
+          )}
           emptyText="No affected services specified"
           allowTagCreation
           onCreateTag={async name => {
@@ -198,7 +206,10 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
               value: newTags,
             });
           }}
-          suggestions={affectedRegionSuggestions}
+          suggestions={withSavedTags(
+            affectedRegionSuggestions,
+            incident.affected_region_tags
+          )}
           emptyText="No affected regions specified"
           allowTagCreation
           onCreateTag={async name => {
@@ -216,7 +227,7 @@ export function IncidentSummary({incident}: IncidentSummaryProps) {
               value: newTags,
             });
           }}
-          suggestions={rootCauseSuggestions}
+          suggestions={withSavedTags(rootCauseSuggestions, incident.root_cause_tags)}
           emptyText="No root cause specified"
           allowTagCreation
           onCreateTag={async name => {

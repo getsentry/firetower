@@ -1560,6 +1560,52 @@ class TestIncidentAPIViews:
         # Should match the tags (preserving original DB casing)
         assert set(data["affected_service_tags"]) == {"API", "Database"}
 
+    def test_update_tags_rejects_newly_added_archived_tag(self):
+        Tag.objects.create(name="us2", type=TagType.AFFECTED_REGION, archived=True)
+
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P1,
+            status=IncidentStatus.ACTIVE,
+            captain=self.captain,
+            reporter=self.reporter,
+        )
+
+        self.client.force_authenticate(user=self.captain)
+
+        payload = {"affected_region_tags": ["us2"]}
+        response = self.client.patch(
+            f"/api/incidents/{incident.incident_number}/", payload, format="json"
+        )
+
+        assert response.status_code == 400
+        assert incident.affected_region_tags.count() == 0
+
+    def test_update_tags_keeps_archived_tag_already_on_incident(self):
+        us2 = Tag.objects.create(
+            name="us2", type=TagType.AFFECTED_REGION, archived=True
+        )
+        Tag.objects.create(name="us", type=TagType.AFFECTED_REGION)
+
+        incident = Incident.objects.create(
+            title="Test",
+            severity=IncidentSeverity.P1,
+            status=IncidentStatus.ACTIVE,
+            captain=self.captain,
+            reporter=self.reporter,
+        )
+        incident.affected_region_tags.add(us2)
+
+        self.client.force_authenticate(user=self.captain)
+
+        payload = {"affected_region_tags": ["us2", "us"]}
+        response = self.client.patch(
+            f"/api/incidents/{incident.incident_number}/", payload, format="json"
+        )
+
+        assert response.status_code == 200
+        assert set(incident.affected_region_tag_names) == {"us", "us2"}
+
 
 @pytest.mark.django_db
 class TestTagListCreateAPIView:
@@ -1598,6 +1644,28 @@ class TestTagListCreateAPIView:
         assert "Human Error" in response.data
         assert "Config Change" in response.data
         assert "API" not in response.data
+
+    def test_list_tags_excludes_archived(self):
+        Tag.objects.create(name="us", type=TagType.AFFECTED_REGION)
+        Tag.objects.create(name="us2", type=TagType.AFFECTED_REGION, archived=True)
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get("/api/tags/?type=AFFECTED_REGION")
+
+        assert response.status_code == 200
+        assert response.data == ["us"]
+
+    def test_list_tags_include_archived(self):
+        Tag.objects.create(name="us", type=TagType.AFFECTED_REGION)
+        Tag.objects.create(name="us2", type=TagType.AFFECTED_REGION, archived=True)
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(
+            "/api/tags/?type=AFFECTED_REGION&include_archived=true"
+        )
+
+        assert response.status_code == 200
+        assert set(response.data) == {"us", "us2"}
 
     def test_list_tags_missing_type_param(self):
         self.client.force_authenticate(user=self.user)

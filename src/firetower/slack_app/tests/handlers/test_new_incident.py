@@ -921,6 +921,26 @@ class TestTagOptions:
         assert len(options) == 1
         assert options[0]["text"]["text"] == "us-east-1"
 
+    def test_excludes_archived_tags(self, _mock_close):
+        Tag.objects.create(name="us", type=TagType.AFFECTED_REGION)
+        Tag.objects.create(name="us2", type=TagType.AFFECTED_REGION, archived=True)
+
+        ack = MagicMock()
+        payload = {"action_id": "affected_region_tags", "value": ""}
+        handle_tag_options(ack, payload)
+
+        options = ack.call_args[1]["options"]
+        assert [o["value"] for o in options] == ["us"]
+
+    def test_no_create_option_for_archived_tag_name(self, _mock_close):
+        Tag.objects.create(name="us2", type=TagType.AFFECTED_REGION, archived=True)
+
+        ack = MagicMock()
+        payload = {"action_id": "affected_region_tags", "value": "US2"}
+        handle_tag_options(ack, payload)
+
+        ack.assert_called_once_with(options=[])
+
     def test_offers_create_option_for_service(self, _mock_close):
         ack = MagicMock()
         payload = {"action_id": "affected_service_tags", "value": "payments"}

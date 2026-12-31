@@ -1,18 +1,24 @@
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {render, screen} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {describe, expect, it} from 'vitest';
 
 import type {IncidentDetail} from '../queries/incidentDetailQueryOptions';
+import {tagsQueryOptions} from '../queries/tagsQueryOptions';
 
 import {IncidentSummary} from './IncidentSummary';
 
-function renderWithQueryClient(ui: React.ReactElement) {
+function renderWithQueryClient(
+  ui: React.ReactElement,
+  setup?: (queryClient: QueryClient) => void
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: {retry: false},
+      queries: {retry: false, staleTime: Infinity},
       mutations: {retry: false},
     },
   });
+  setup?.(queryClient);
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
@@ -116,6 +122,21 @@ describe('IncidentSummary', () => {
 
       expect(screen.getByText('Affected services')).toBeInTheDocument();
       expect(screen.getByText('No affected services specified')).toBeInTheDocument();
+    });
+  });
+
+  describe('Affected regions section', () => {
+    it('keeps an archived region on the incident selectable after removing it', async () => {
+      const user = userEvent.setup();
+      const incident = {...mockIncident, affected_region_tags: ['us2']};
+      renderWithQueryClient(<IncidentSummary incident={incident} />, queryClient => {
+        queryClient.setQueryData(tagsQueryOptions('AFFECTED_REGION').queryKey, ['us']);
+      });
+
+      await user.click(screen.getByRole('button', {name: 'Edit Affected regions'}));
+      await user.click(await screen.findByRole('button', {name: 'Remove us2'}));
+
+      expect(await screen.findByRole('button', {name: 'us2'})).toBeInTheDocument();
     });
   });
 
